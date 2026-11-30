@@ -17,8 +17,6 @@ android/
 ios/
 scripts/
 assets/
-!src/assets/
-!src/assets/qris.jpeg
 capacitor.config.ts
 capacitor.config.json
 *.apk

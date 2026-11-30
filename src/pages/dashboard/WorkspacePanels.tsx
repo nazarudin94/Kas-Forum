@@ -1,6 +1,5 @@
 import type { ChangeEvent, FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import qrisImage from '../../assets/qris.jpeg'
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -56,6 +55,8 @@ import type {
   UnpaidHouseBill,
   WargaProfile,
 } from '../../types'
+
+const qrisImage = '/qris.jpeg'
 
 type PanelTab =
   | 'overview'
