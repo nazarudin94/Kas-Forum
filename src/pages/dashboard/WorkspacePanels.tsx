@@ -38,6 +38,7 @@ import {
   exportRondaSchedulePrint,
   exportWargaListCsv,
   exportWargaListPrint,
+  printPaymentReceipt,
 } from '../../lib/export'
 import { formatCurrency, formatDate, formatNominalInput, parseNominalInput } from '../../lib/format'
 import { getProofSignedUrl, uploadPaymentProof } from '../../lib/storage'
@@ -337,6 +338,19 @@ function WargaBillsPanel({ onFinanceChange }: { onFinanceChange: () => Promise<v
                   <div className="activity-amount">
                     <strong>{formatCurrency(payment.amountPaid)}</strong>
                     <StatusBadge status={payment.status} />
+                    {payment.status === 'APPROVED' && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="button-small"
+                        onClick={() => {
+                          const periodKey = bills.find((bill) => bill.id === payment.billId)?.periodKey
+                          printPaymentReceipt(payment, periodKey)
+                        }}
+                      >
+                        <Printer size={14} /> Kwitansi
+                      </Button>
+                    )}
                   </div>
                 </article>
               ))}

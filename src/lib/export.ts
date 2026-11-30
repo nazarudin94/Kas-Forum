@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import type { Expense, FinanceSummary, HouseArrears, RondaSchedule, User } from '../types'
+import type { Expense, FinanceSummary, HouseArrears, Payment, RondaSchedule, User } from '../types'
 import { formatCurrency, formatDate } from './format'
 
 interface KasKitaPrintPlugin {
@@ -75,7 +75,11 @@ export function downloadCsv(filename: string, rows: (string | number | boolean |
  * - Mendukung tombol Back fisik HP Android & tombol Escape
  * - Mendukung dialog Simpan PDF bawaan Android (PrintManager) maupun browser print
  */
-export function printHtmlDocument(title: string, bodyHtml: string): void {
+export function printHtmlDocument(
+  title: string,
+  bodyHtml: string,
+  options: { showSignatures?: boolean } = {},
+): void {
   const currentDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'full' }).format(new Date())
 
   const fullHtml = `<!DOCTYPE html>
@@ -257,7 +261,7 @@ export function printHtmlDocument(title: string, bodyHtml: string): void {
 
   ${bodyHtml}
 
-  <div class="signatures">
+  ${options.showSignatures === false ? '' : `<div class="signatures">
     <div class="sign-col">
       <div>Mengetahui,</div>
       <div><b>Ketua Blok / Pengurus</b></div>
@@ -270,7 +274,7 @@ export function printHtmlDocument(title: string, bodyHtml: string): void {
       <div class="sign-space"></div>
       <div class="sign-name">( ............................................ )</div>
     </div>
-  </div>
+  </div>`}
 
   <div class="footer-note">
     Dicetak secara otomatis melalui Sistem Informasi KasKita pada ${new Date().toLocaleString('id-ID')}
@@ -427,6 +431,40 @@ export function printHtmlDocument(title: string, bodyHtml: string): void {
   })
 
   dialog.showModal()
+}
+
+export function printPaymentReceipt(payment: Payment, periodKey?: string): void {
+  if (payment.status !== 'APPROVED') {
+    throw new Error('Kwitansi hanya tersedia untuk pembayaran yang telah disetujui.')
+  }
+
+  const paymentMethod = payment.paymentMethod === 'CASH' ? 'Tunai' : 'Transfer'
+  const approvedAt = payment.verifiedAt ?? payment.createdAt
+  const details = [
+    ['Nomor kwitansi', `KWT-${String(payment.id).padStart(6, '0')}`],
+    ['Nama pos', escapeHtml(payment.fundName)],
+    ...(periodKey ? [['Periode', escapeHtml(periodKey)]] : []),
+    ['Metode pembayaran', paymentMethod],
+    ['Tanggal disetujui', escapeHtml(formatDate(approvedAt))],
+    ['Status', 'LUNAS — TELAH DISETUJUI BENDAHARA'],
+  ]
+  const detailRows = details
+    .map(([label, value]) => `<tr><td>${label}</td><td><b>${value}</b></td></tr>`)
+    .join('')
+  const receiptHtml = `
+    <div class="summary-boxes">
+      <div class="summary-box">
+        <span>Jumlah diterima</span>
+        <strong>${formatCurrency(payment.amountPaid)}</strong>
+      </div>
+    </div>
+    <table>
+      <tbody>${detailRows}</tbody>
+    </table>
+    <p class="footer-note">Kwitansi ini diterbitkan oleh sistem KasKita berdasarkan pembayaran yang telah diverifikasi.</p>
+  `
+
+  printHtmlDocument('Kwitansi Pembayaran', receiptHtml, { showSignatures: false })
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

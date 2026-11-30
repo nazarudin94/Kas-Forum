@@ -97,7 +97,8 @@ stateDiagram-v2
   - **Jika Status = `Aktif` (`ACTIVE`):**
     - Pos tampil pada bagian **Pos keuangan** di Ringkasan Warga.
     - Jika bulan berjalan masuk dalam rentang aktif pos dan nominal `> 0`, tagihan otomatis diterbitkan untuk seluruh rumah aktif (`houses.is_active = true`).
-    - Untuk iuran rutin (`RECURRING`), setiap tanggal 1 bulan berikutnya tagihan bulan baru otomatis diterbitkan saat warga membuka daftar tagihan (`sync_resident_bills`).
+    - Periode bulan berjalan mengikuti waktu **Asia/Jakarta (WIB)**, bukan UTC.
+    - Untuk iuran rutin (`RECURRING`), setiap tanggal 1 bulan berikutnya tagihan bulan baru otomatis diterbitkan saat warga membuka daftar tagihan (`sync_resident_bills`). Tagihan diterbitkan per bulan berjalan, bukan sekaligus untuk seluruh rentang pos.
     - Saat ada rumah/warga baru ditambahkan (`save_house_record`), rumah tersebut langsung dibuatkan tagihan bulan berjalan untuk semua pos rutin yang aktif.
   - **Jika Status = `Nonaktif` (`CLOSED`):**
     - Pos **tidak ditampilkan** di halaman Warga, tidak menerbitkan tagihan baru, dan tagihan yang masih `UNPAID` pada pos tersebut dibersihkan/disembunyikan dari Warga.
@@ -134,6 +135,7 @@ stateDiagram-v2
      - `payments.status` diubah menjadi `APPROVED`, mencatat `verified_by` (UUID Bendahara) dan `verified_at = now()`.
      - `bills.status` diubah menjadi `PAID` dan `paid_at = now()`.
      - Saldo kas resmi langsung diperbarui di seluruh dashboard, tunggakan rumah berkurang, dan keputusan tercatat di **Log verifikasi** Ketua.
+     - Warga dapat mencetak atau menyimpan kwitansi sebagai PDF dari pembayaran yang sudah disetujui di **Riwayat pembayaran**.
   2. **Jika Klik `Tolak` (`reject`):**
      - Bendahara **wajib** mengisi kolom **Alasan penolakan** (jika kosong, ditolak oleh validasi UI maupun database).
      - `payments.status` diubah menjadi `REJECTED` beserta `reject_reason`, `verified_by`, dan `verified_at`.

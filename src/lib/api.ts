@@ -27,6 +27,19 @@ function bodyOf(options: RequestInit) {
   return parsed as Record<string, unknown>
 }
 
+function currentJakartaPeriod(): string {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(new Date())
+  const year = parts.find((part) => part.type === 'year')?.value
+  const month = parts.find((part) => part.type === 'month')?.value
+
+  if (!year || !month) throw new Error('Periode bulan berjalan tidak dapat ditentukan.')
+  return `${year}-${month}`
+}
+
 function mapExpense(row: Row) {
   return {
     id: Number(row.id),
@@ -196,7 +209,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       // Abaikan jika sync belum tersedia, lanjutkan query tabel bills
     }
 
-    const currentPeriod = new Date().toISOString().slice(0, 7)
+    const currentPeriod = currentJakartaPeriod()
     const { data: rows, error } = await supabase
       .from('bills')
       .select('id, fund_id, period_key, amount_due, status, due_date, paid_at, created_at, finance_funds!inner(name, type, status)')
@@ -227,7 +240,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (path === '/api/warga/payments' && method === 'GET') {
     const rows = unwrapRows(await supabase
       .from('payments')
-      .select('id, bill_id, house_id, fund_id, amount_paid, payment_method, status, reject_reason, created_at, finance_funds(name)')
+      .select('id, bill_id, house_id, fund_id, amount_paid, payment_method, status, reject_reason, created_at, verified_at, finance_funds(name)')
       .order('created_at', { ascending: false }))
     return rows.map((row) => mapPayment(row as Row)) as T
   }
