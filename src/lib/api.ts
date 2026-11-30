@@ -76,6 +76,8 @@ function mapPayment(row: Row) {
     billId: row.bill_id === null ? null : Number(row.bill_id),
     houseId: row.house_id === null ? null : Number(row.house_id),
     houseCode: row.houses?.house_code ?? row.house_code ?? null,
+    blockCode: row.houses?.block_code ?? row.block_code ?? null,
+    periodKey: row.bills?.period_key ?? row.period_key ?? null,
     fundId: Number(row.fund_id),
     fundName: row.finance_funds?.name ?? row.fund_name,
     incomeSource: row.income_source,
@@ -214,7 +216,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       .from('bills')
       .select('id, fund_id, period_key, amount_due, status, due_date, paid_at, created_at, finance_funds!inner(name, type, status)')
       .eq('finance_funds.status', 'ACTIVE')
-      .lte('period_key', currentPeriod)
+      .eq('period_key', currentPeriod)
       .order('due_date', { ascending: false, nullsFirst: false })
       .order('created_at', { ascending: false })
 
@@ -261,6 +263,18 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       .select('id, bill_id, house_id, fund_id, income_source, amount_paid, payment_method, proof_url, notes, status, reject_reason, created_at, finance_funds(name), houses(house_code), users!payments_submitted_by_fkey(full_name)')
       .eq('status', 'PENDING')
       .order('created_at', { ascending: true }))
+    return rows.map((row) => mapPayment(row as Row)) as T
+  }
+
+  if (path === '/api/bendahara/payments/approved-monthly' && method === 'GET') {
+    const rows = unwrapRows(await supabase
+      .from('payments')
+      .select('id, bill_id, house_id, fund_id, amount_paid, payment_method, status, created_at, verified_at, finance_funds!inner(name, type), houses!inner(house_code, block_code), bills!inner(period_key)')
+      .eq('status', 'APPROVED')
+      .eq('finance_funds.type', 'RECURRING')
+      .not('bill_id', 'is', null)
+      .order('verified_at', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false }))
     return rows.map((row) => mapPayment(row as Row)) as T
   }
 

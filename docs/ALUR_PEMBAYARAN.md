@@ -93,6 +93,7 @@ stateDiagram-v2
 ### Tahap 1 — Pengaturan Pos & Terbitnya Tagihan
 - **Halaman:** `/dashboard/bendahara` → tab **Pos & tagihan** → tombol **Buat pos**.
 - **Aturan Penerbitan Tagihan:**
+  - Halaman Warga hanya menampilkan tagihan untuk bulan berjalan berdasarkan waktu Asia/Jakarta.
   - Bendahara mengisi nama pos, jenis (`Iuran rutin` / `Kas kegiatan`), nominal per rumah, rentang `Bulan mulai` – `Bulan selesai`, `Tanggal jatuh tempo bulanan (1–28)`, dan **Status pos** (`Aktif` / `Nonaktif`).
   - **Jika Status = `Aktif` (`ACTIVE`):**
     - Pos tampil pada bagian **Pos keuangan** di Ringkasan Warga.
@@ -105,12 +106,14 @@ stateDiagram-v2
 
 ---
 
-### Tahap 2 — Pengajuan Pembayaran oleh Warga (Metode Transfer)
+### Tahap 2 — Pembayaran oleh Warga (QRIS atau Tunai)
 - **Halaman:** `/dashboard/warga` → tab **Ringkasan** atau **Tagihan saya**.
 - **Langkah Warga:**
   1. Melihat daftar tagihan rumah miliknya sendiri pada kartu **Tagihan rumah** (nama pos, periode, jenis, nominal, dan **Batas bayar**).
-  2. Jika ada tagihan berstatus **Belum lunas** (`UNPAID`), kartu form **Ajukan pembayaran** otomatis muncul.
-  3. Warga memilih tagihan yang ingin dibayar:
+  2. Memilih metode pembayaran:
+     - **Tunai:** serahkan nominal sesuai tagihan ke Bendahara. Bendahara mencatat pelunasan tunai di sistem dan tagihan menjadi lunas.
+     - **QRIS:** pindai QRIS pada halaman warga, bayar sesuai nominal, lalu pilih tagihan di kartu **Ajukan pembayaran** dan unggah bukti transfer. Tagihan menunggu persetujuan Bendahara.
+  3. Untuk pembayaran QRIS, Warga memilih tagihan yang ingin dibayar:
      - **Nominal tagihan** otomatis terisi sesuai `amount_due` (bersifat *read-only* untuk mencegah selisih nominal).
      - Mengisi **Tautan / path bukti transfer** (`proofUrl`, wajib).
      - Mengisi **Catatan** tambahan bila perlu (`notes`, opsional, maks. 255 karakter).
@@ -151,9 +154,11 @@ stateDiagram-v2
    - Digunakan bila warga menyerahkan uang tunai langsung kepada Bendahara untuk melunasi tagihan tertentu.
    - Bendahara memilih **Rumah** dan **Tagihan belum lunas** dari dropdown, lalu **Nominal diterima** otomatis terisi sesuai `amount_due`.
    - Sistem langsung mencatat `payments` dengan `payment_method = 'CASH'`, `status = 'APPROVED'`, serta mengubah `bills.status` menjadi `PAID` tanpa perlu masuk antrean verifikasi lagi.
+   - Daftar tagihan tunai dapat dicari berdasarkan rumah, warga, pos, periode, dan difilter menurut blok. Riwayat iuran bulanan yang sudah disetujui juga tersedia dengan filter pencarian, blok, dan periode.
 
 2. **Catat Pemasukan Lain (`POST /api/bendahara/income` → RPC `record_other_income`):**
    - Digunakan untuk kas masuk yang tidak berasal dari tagihan rumah (misal: donasi sukarela, dana sponsor kegiatan).
+   - Form dibuka melalui tombol **Catat pemasukan** dalam modal agar panel utama tetap ringkas.
    - Hanya dapat dicatat ke pos keuangan yang berstatus **Aktif (`ACTIVE`)**.
    - Transaksi langsung berstatus `APPROVED` (`bill_id = null`, `house_id = null`) dan menambah saldo pos terkait.
 

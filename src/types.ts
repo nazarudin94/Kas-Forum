@@ -82,6 +82,8 @@ export interface Payment {
   houseCode?: string | null
   fundId?: number
   fundName: string
+  blockCode?: string | null
+  periodKey?: string | null
   incomeSource?: string
   amountPaid: MoneyValue
   paymentMethod: 'TRANSFER' | 'CASH'

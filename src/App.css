@@ -1935,6 +1935,162 @@
   color: #a74d42 !important;
 }
 
+.qris-payment-frame {
+  display: flex;
+  justify-content: center;
+  padding: 14px;
+  border: 1px solid #e4ebe5;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #f8faf8, #eef4ef);
+}
+
+.qris-payment-image {
+  display: block;
+  width: min(100%, 300px);
+  max-height: 520px;
+  border: 5px solid #ffffff;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(27, 67, 50, 0.12);
+  object-fit: contain;
+}
+
+.qris-download-button {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.payment-method-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.payment-method-item {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid #e4ebe5;
+  border-radius: 10px;
+  background: #f8faf8;
+}
+
+.payment-method-number {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 9px;
+  color: #286044;
+  background: #e7f2e7;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.payment-method-item strong {
+  color: #304337;
+  font-size: 12px;
+}
+
+.payment-method-item p {
+  margin: 5px 0 0;
+  color: #718078;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+@media (max-width: 600px) {
+  .payment-method-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.payment-filter-panel {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8e4;
+  border-radius: 8px;
+  background: #f8faf9;
+}
+
+.payment-filter-heading,
+.payment-filter-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.payment-filter-heading {
+  justify-content: space-between;
+  margin-bottom: 7px;
+  color: #163326;
+  font-size: 11px;
+}
+
+.payment-filter-controls {
+  flex-wrap: wrap;
+}
+
+.payment-filter-search {
+  display: flex;
+  min-width: 180px;
+  height: 34px;
+  flex: 1 1 220px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 8px;
+  border: 1px solid #ccd8d1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #687e72;
+}
+
+.payment-filter-search input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #263b30;
+  font-size: 12px;
+}
+
+.payment-filter-search button,
+.payment-filter-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: #1b4332;
+  cursor: pointer;
+}
+
+.payment-filter-search button {
+  padding: 2px;
+  color: #83958b;
+}
+
+.payment-filter-reset {
+  padding: 2px 0;
+  font-size: 11px;
+  text-decoration: underline;
+}
+
+.payment-filter-controls select {
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid #ccd8d1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #263b30;
+  font-size: 12px;
+}
+
 .payment-form-card {
   border-color: #deeadb;
 }

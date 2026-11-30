@@ -1,5 +1,6 @@
 import type { ChangeEvent, FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
+import qrisImage from '../../assets/qris.jpeg'
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -80,7 +81,7 @@ export function WargaWorkspace({ tab, onFinanceChange = async () => {} }: Worksp
   if (tab === 'profile') {
     return <WargaProfilePanel />
   }
-  return <WargaBillsPanel onFinanceChange={onFinanceChange} />
+  return <WargaBillsPanel onFinanceChange={onFinanceChange} showPaymentMethods={tab === 'bills'} />
 }
 
 export function BendaharaWorkspace({ tab, onFinanceChange = async () => {} }: WorkspaceProps) {
@@ -103,7 +104,13 @@ export function KetuaWorkspace({ tab }: WorkspaceProps) {
   )
 }
 
-function WargaBillsPanel({ onFinanceChange }: { onFinanceChange: () => Promise<void> }) {
+function WargaBillsPanel({
+  onFinanceChange,
+  showPaymentMethods,
+}: {
+  onFinanceChange: () => Promise<void>
+  showPaymentMethods: boolean
+}) {
   const billsResource = useResource<Bill[]>('/api/warga/bills')
   const paymentsResource = useResource<Payment[]>('/api/warga/payments')
   const [billId, setBillId] = useState('')
@@ -226,6 +233,50 @@ function WargaBillsPanel({ onFinanceChange }: { onFinanceChange: () => Promise<v
               ))}
             </div>
         )}
+      </Card>
+
+      {showPaymentMethods && (
+        <Card>
+          <SectionTitle
+            title="Metode pembayaran"
+            description="Pilih salah satu cara berikut untuk melunasi tagihan bulan berjalan."
+          />
+          <div className="payment-method-grid">
+            <article className="payment-method-item">
+              <span className="payment-method-number">01</span>
+              <div>
+                <strong>Tunai ke Bendahara</strong>
+                <p>Serahkan uang sesuai nominal tagihan kepada Bendahara. Bendahara akan mencatat pelunasan; status berubah menjadi lunas setelah dicatat.</p>
+              </div>
+            </article>
+            <article className="payment-method-item">
+              <span className="payment-method-number">02</span>
+              <div>
+                <strong>Via QRIS</strong>
+                <p>Pindai QRIS dan bayar sesuai nominal tagihan. Setelah itu, pilih tagihan di bagian Ajukan pembayaran dan unggah bukti transaksi. Tagihan lunas setelah disetujui Bendahara.</p>
+              </div>
+            </article>
+          </div>
+        </Card>
+      )}
+
+      <Card>
+        <SectionTitle
+          title="Pembayaran via QRIS"
+          description="Pindai QRIS ini untuk membayar tagihan. Unggah bukti transfer setelah pembayaran berhasil."
+          action={(
+            <a className="button button-secondary button-small qris-download-button" href={qrisImage} download="QRIS-KasKita.jpeg">
+              <Download size={14} /> Unduh QRIS
+            </a>
+          )}
+        />
+        <div className="qris-payment-frame">
+          <img
+            src={qrisImage}
+            alt="Kode QRIS Dua Saudara, Makanan & Minuman - KP Gunting"
+            className="qris-payment-image"
+          />
+        </div>
       </Card>
 
       {unpaidBills.length > 0 && (
@@ -1455,6 +1506,8 @@ function ExpenseList({
 function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void> }) {
   const fundsResource = useResource<FinanceFund[]>('/api/bendahara/funds')
   const unpaidBillsResource = useResource<UnpaidHouseBill[]>('/api/bendahara/bills/unpaid')
+  const approvedMonthlyResource = useResource<Payment[]>('/api/bendahara/payments/approved-monthly')
+  const incomeDialog = useRef<HTMLDialogElement>(null)
   const [fundId, setFundId] = useState('')
   const [source, setSource] = useState('')
   const [amount, setAmount] = useState('')
@@ -1462,14 +1515,40 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
   const [notes, setNotes] = useState('')
   const [selectedHouseId, setSelectedHouseId] = useState('')
   const [selectedCashBillId, setSelectedCashBillId] = useState('')
+  const [cashSearchQuery, setCashSearchQuery] = useState('')
+  const [cashBlockFilter, setCashBlockFilter] = useState('ALL')
+  const [monthlySearchQuery, setMonthlySearchQuery] = useState('')
+  const [monthlyBlockFilter, setMonthlyBlockFilter] = useState('ALL')
+  const [monthlyPeriodFilter, setMonthlyPeriodFilter] = useState('ALL')
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const funds = (fundsResource.data ?? []).filter((fund) => fund.status === 'ACTIVE')
   const unpaidBills = unpaidBillsResource.data ?? []
+  const approvedMonthlyPayments = approvedMonthlyResource.data ?? []
+  const availableMonthlyBlocks = Array.from(new Set(approvedMonthlyPayments.map((payment) => payment.blockCode).filter((block): block is string => Boolean(block)))).sort()
+  const availableMonthlyPeriods = Array.from(new Set(approvedMonthlyPayments.map((payment) => payment.periodKey).filter((period): period is string => Boolean(period)))).sort((a, b) => b.localeCompare(a))
+  const filteredMonthlyPayments = approvedMonthlyPayments.filter((payment) => {
+    if (monthlyBlockFilter !== 'ALL' && payment.blockCode !== monthlyBlockFilter) return false
+    if (monthlyPeriodFilter !== 'ALL' && payment.periodKey !== monthlyPeriodFilter) return false
+    const query = monthlySearchQuery.trim().toLocaleLowerCase()
+    if (!query) return true
+    return [payment.houseCode, payment.fundName, payment.periodKey]
+      .some((value) => value?.toLocaleLowerCase().includes(query))
+  })
+  const filteredUnpaidBills = unpaidBills.filter((bill) => {
+    if (cashBlockFilter !== 'ALL' && bill.houseCode.split('-')[0] !== cashBlockFilter) return false
+    const query = cashSearchQuery.trim().toLocaleLowerCase()
+    return !query
+      || bill.houseCode.toLocaleLowerCase().includes(query)
+      || bill.headName.toLocaleLowerCase().includes(query)
+      || bill.fundName.toLocaleLowerCase().includes(query)
+      || bill.periodKey.toLocaleLowerCase().includes(query)
+  })
+  const availableCashBlocks = Array.from(new Set(unpaidBills.map((bill) => bill.houseCode.split('-')[0]).filter(Boolean))).sort()
 
   const housesWithUnpaid: Array<{ houseId: number; houseCode: string; headName: string; count: number }> = []
-  for (const bill of unpaidBills) {
+  for (const bill of filteredUnpaidBills) {
     const existing = housesWithUnpaid.find((item) => item.houseId === bill.houseId)
     if (existing) {
       existing.count += 1
@@ -1485,7 +1564,7 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
 
   const activeHouse = housesWithUnpaid.find((item) => String(item.houseId) === selectedHouseId) ?? housesWithUnpaid[0]
   const houseUnpaidBills = activeHouse
-    ? unpaidBills.filter((bill) => bill.houseId === activeHouse.houseId)
+    ? filteredUnpaidBills.filter((bill) => bill.houseId === activeHouse.houseId)
     : []
   const selectedCashBill = houseUnpaidBills.find((bill) => String(bill.billId) === selectedCashBillId) ?? houseUnpaidBills[0]
 
@@ -1514,6 +1593,7 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
       setAmount('')
       setNotes('')
       setSuccess('Pemasukan berhasil dicatat dan masuk ke saldo resmi.')
+      incomeDialog.current?.close()
       await onFinanceChange()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Pemasukan gagal dicatat.')
@@ -1553,39 +1633,78 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
     <div className="workspace-stack">
       {(error || success) && <Notice variant={success ? 'success' : 'error'}>{success ?? error}</Notice>}
       <Card>
-        <SectionTitle title="Catat pemasukan lain" description="Donasi, sponsor, atau kas non-tagihan." />
+        <SectionTitle
+          title="Catat pemasukan lain"
+          description="Donasi, sponsor, atau kas non-tagihan."
+          action={
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setError(null)
+                incomeDialog.current?.showModal()
+              }}
+              disabled={!funds.length}
+            >
+              <Plus size={16} /> Catat pemasukan
+            </Button>
+          }
+        />
         {fundsResource.error && <Notice>{fundsResource.error}</Notice>}
-        <form className="form-grid" onSubmit={recordIncome}>
-          <label className="field">
-            <span>Pos keuangan</span>
-            <select value={fundId} onChange={(event) => setFundId(event.target.value)} required>
-              <option value="">Pilih pos</option>
-              {funds.map((fund) => <option value={fund.id} key={fund.id}>{fund.name}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            <span>Sumber pemasukan</span>
-            <input maxLength={100} value={source} onChange={(event) => setSource(event.target.value)} required placeholder="Contoh: Donasi warga" />
-          </label>
-          <label className="field">
-            <span>Nominal (Rp)</span>
-            <MoneyInput value={amount} onValueChange={setAmount} required />
-          </label>
-          <label className="field">
-            <span>Metode</span>
-            <select value={method} onChange={(event) => setMethod(event.target.value as 'TRANSFER' | 'CASH')}>
-              <option value="TRANSFER">Transfer</option>
-              <option value="CASH">Tunai</option>
-            </select>
-          </label>
-          <label className="field field-wide">
-            <span>Catatan <small>(opsional)</small></span>
-            <input maxLength={255} value={notes} onChange={(event) => setNotes(event.target.value)} />
-          </label>
-          <div className="field-wide form-actions">
-            <Button type="submit" disabled={busy || !funds.length}><ArrowUpRight size={17} /> Catat pemasukan</Button>
+        <dialog className="rbac-modal" ref={incomeDialog} aria-labelledby="income-modal-title">
+          <div className="rbac-modal-head">
+            <div>
+              <h2 id="income-modal-title">Catat pemasukan lain</h2>
+              <p>Masukkan detail donasi, sponsor, atau pemasukan non-tagihan.</p>
+            </div>
+            <button
+              className="rbac-modal-close"
+              type="button"
+              aria-label="Tutup form pemasukan"
+              onClick={() => incomeDialog.current?.close()}
+              disabled={busy}
+            >
+              <X size={18} />
+            </button>
           </div>
-        </form>
+          <form className="rbac-create-form" onSubmit={recordIncome}>
+            {error && <Notice>{error}</Notice>}
+            <div className="rbac-create-grid">
+              <label className="field field-wide">
+                <span>Pos keuangan</span>
+                <select value={fundId} onChange={(event) => setFundId(event.target.value)} required>
+                  <option value="">Pilih pos</option>
+                  {funds.map((fund) => <option value={fund.id} key={fund.id}>{fund.name}</option>)}
+                </select>
+              </label>
+              <label className="field field-wide">
+                <span>Sumber pemasukan</span>
+                <input maxLength={100} value={source} onChange={(event) => setSource(event.target.value)} required placeholder="Contoh: Donasi warga" />
+              </label>
+              <label className="field">
+                <span>Nominal (Rp)</span>
+                <MoneyInput value={amount} onValueChange={setAmount} required />
+              </label>
+              <label className="field">
+                <span>Metode</span>
+                <select value={method} onChange={(event) => setMethod(event.target.value as 'TRANSFER' | 'CASH')}>
+                  <option value="TRANSFER">Transfer</option>
+                  <option value="CASH">Tunai</option>
+                </select>
+              </label>
+              <label className="field field-wide">
+                <span>Catatan <small>(opsional)</small></span>
+                <input maxLength={255} value={notes} onChange={(event) => setNotes(event.target.value)} />
+              </label>
+            </div>
+            <div className="form-actions">
+              <Button type="button" variant="ghost" onClick={() => incomeDialog.current?.close()} disabled={busy}>Batal</Button>
+              <Button type="submit" disabled={busy || !funds.length}>
+                <ArrowUpRight size={17} /> {busy ? 'Mencatat...' : 'Catat pemasukan'}
+              </Button>
+            </div>
+          </form>
+        </dialog>
       </Card>
 
       <Card>
@@ -1599,7 +1718,43 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
             description="Semua tagihan rumah aktif saat ini sudah lunas atau sedang menunggu verifikasi."
           />
         ) : (
-          <form className="form-grid" onSubmit={recordCash}>
+          <>
+            <div className="payment-filter-panel">
+              <div className="payment-filter-heading">
+                <strong>Cari tagihan ({filteredUnpaidBills.length} dari {unpaidBills.length})</strong>
+                {(cashSearchQuery || cashBlockFilter !== 'ALL') && (
+                  <button type="button" className="payment-filter-reset" onClick={() => {
+                    setCashSearchQuery('')
+                    setCashBlockFilter('ALL')
+                  }}>Reset filter</button>
+                )}
+              </div>
+              <div className="payment-filter-controls">
+                <label className="payment-filter-search">
+                  <Search size={14} aria-hidden="true" />
+                  <input
+                    value={cashSearchQuery}
+                    onChange={(event) => setCashSearchQuery(event.target.value)}
+                    placeholder="Cari rumah, warga, pos, atau periode..."
+                    aria-label="Cari tagihan tunai"
+                  />
+                  {cashSearchQuery && (
+                    <button type="button" onClick={() => setCashSearchQuery('')} aria-label="Hapus pencarian">
+                      <X size={13} />
+                    </button>
+                  )}
+                </label>
+                {availableCashBlocks.length > 1 && (
+                  <select value={cashBlockFilter} onChange={(event) => setCashBlockFilter(event.target.value)} aria-label="Filter blok tagihan">
+                    <option value="ALL">Semua blok</option>
+                    {availableCashBlocks.map((block) => <option value={block} key={block}>Blok {block}</option>)}
+                  </select>
+                )}
+              </div>
+            </div>
+            {filteredUnpaidBills.length === 0 ? (
+              <EmptyState title="Tagihan tidak ditemukan" description="Coba ubah kata kunci atau reset filter." />
+            ) : <form className="form-grid" onSubmit={recordCash}>
             <label className="field">
               <span>Pilih rumah</span>
               <select
@@ -1640,7 +1795,84 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
                 <Wallet size={17} /> {busy ? 'Mencatat...' : 'Catat pembayaran tunai'}
               </Button>
             </div>
-          </form>
+          </form>}
+          </>
+        )}
+      </Card>
+
+      <Card>
+        <SectionTitle
+          title="Iuran bulanan yang sudah dibayar"
+          description="Pembayaran tagihan iuran rutin yang sudah disetujui bendahara."
+          action={<span className="tiny-count">{filteredMonthlyPayments.length} pembayaran</span>}
+        />
+        {approvedMonthlyResource.error && <Notice>{approvedMonthlyResource.error}</Notice>}
+        {approvedMonthlyResource.loading && !approvedMonthlyResource.data ? <LoadingState /> : (
+          approvedMonthlyPayments.length === 0 ? (
+            <EmptyState title="Belum ada iuran bulanan dibayar" description="Pembayaran iuran rutin yang disetujui akan muncul di sini." />
+          ) : (
+            <>
+              <div className="payment-filter-panel">
+                <div className="payment-filter-heading">
+                  <strong>Filter pembayaran ({filteredMonthlyPayments.length} dari {approvedMonthlyPayments.length})</strong>
+                  {(monthlySearchQuery || monthlyBlockFilter !== 'ALL' || monthlyPeriodFilter !== 'ALL') && (
+                    <button type="button" className="payment-filter-reset" onClick={() => {
+                      setMonthlySearchQuery('')
+                      setMonthlyBlockFilter('ALL')
+                      setMonthlyPeriodFilter('ALL')
+                    }}>Reset filter</button>
+                  )}
+                </div>
+                <div className="payment-filter-controls">
+                  <label className="payment-filter-search">
+                    <Search size={14} aria-hidden="true" />
+                    <input
+                      value={monthlySearchQuery}
+                      onChange={(event) => setMonthlySearchQuery(event.target.value)}
+                      placeholder="Cari rumah, pos, atau periode..."
+                      aria-label="Cari pembayaran iuran bulanan"
+                    />
+                    {monthlySearchQuery && (
+                      <button type="button" onClick={() => setMonthlySearchQuery('')} aria-label="Hapus pencarian">
+                        <X size={13} />
+                      </button>
+                    )}
+                  </label>
+                  {availableMonthlyBlocks.length > 1 && (
+                    <select value={monthlyBlockFilter} onChange={(event) => setMonthlyBlockFilter(event.target.value)} aria-label="Filter blok pembayaran">
+                      <option value="ALL">Semua blok</option>
+                      {availableMonthlyBlocks.map((block) => <option value={block} key={block}>Blok {block}</option>)}
+                    </select>
+                  )}
+                  {availableMonthlyPeriods.length > 1 && (
+                    <select value={monthlyPeriodFilter} onChange={(event) => setMonthlyPeriodFilter(event.target.value)} aria-label="Filter periode iuran">
+                      <option value="ALL">Semua periode</option>
+                      {availableMonthlyPeriods.map((period) => <option value={period} key={period}>{period}</option>)}
+                    </select>
+                  )}
+                </div>
+              </div>
+              {filteredMonthlyPayments.length === 0 ? (
+                <EmptyState title="Pembayaran tidak ditemukan" description="Coba ubah kata kunci atau reset filter." />
+              ) : (
+                <div className="activity-list">
+                  {filteredMonthlyPayments.map((payment) => (
+                    <article className="activity-row" key={payment.id}>
+                      <span className="activity-icon activity-approved"><Check size={17} /></span>
+                      <div className="activity-main">
+                        <strong>{payment.houseCode ?? 'Rumah'} · {payment.fundName}</strong>
+                        <span>Periode {payment.periodKey ?? '—'} · Disetujui {formatDate(payment.verifiedAt ?? payment.createdAt)}</span>
+                      </div>
+                      <div className="activity-amount">
+                        <strong>{formatCurrency(payment.amountPaid)}</strong>
+                        <StatusBadge status="APPROVED" />
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          )
         )}
       </Card>
     </div>
