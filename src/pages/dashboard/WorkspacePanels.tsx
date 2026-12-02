@@ -3285,7 +3285,9 @@ export function WargaRondaInfoCard() {
   if (profileResource.loading && !profileResource.data) return null
   if (profileResource.error) return <Notice>{profileResource.error}</Notice>
   if (!profileResource.data) return <Notice>Profil warga tidak tersedia.</Notice>
-  if (profileResource.data.blockCode.trim().toUpperCase() === 'B') return null
+  const houseCode = profileResource.data.houseCode.trim().toUpperCase()
+  const blockCode = profileResource.data.blockCode.trim().toUpperCase()
+  if (houseCode.startsWith('B') || blockCode.startsWith('B')) return null
 
   return <WargaRondaScheduleCard myHouseId={user?.houseId ?? null} />
 }
