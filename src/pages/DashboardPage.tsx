@@ -36,6 +36,7 @@ import {
   WargaRondaInfoCard,
   WargaWorkspace,
 } from './dashboard/WorkspacePanels'
+import { PengurusPanel } from './dashboard/PengurusPanel'
 import { RbacManagementPanel } from './dashboard/RbacManagementPanel'
 
 type DashboardTab =
@@ -49,6 +50,7 @@ type DashboardTab =
   | 'arrears'
   | 'verification'
   | 'ronda'
+  | 'pengurus'
   | 'rbac'
   | 'role_menu'
 
@@ -67,6 +69,7 @@ const roleDetails: Partial<Record<UserRole, { label: string; subtitle: string; n
       { id: 'bills', label: 'Tagihan saya', icon: ReceiptText },
       { id: 'expenses', label: 'Pengeluaran', icon: ClipboardList },
       { id: 'profile', label: 'Profil saya', icon: UserRound },
+      { id: 'pengurus', label: 'Pengurus', icon: UsersRound },
     ],
   },
   BENDAHARA: {
@@ -123,6 +126,7 @@ const menuIcons: Record<DashboardTab, LucideIcon> = {
   arrears: UsersRound,
   verification: BookOpenCheck,
   ronda: CalendarCheck,
+  pengurus: UsersRound,
   rbac: KeyRound,
   role_menu: ShieldCheck,
 }
@@ -457,17 +461,18 @@ export function DashboardPage() {
           {canViewOverview && summary && activeTab === 'overview' && (
             <DashboardOverview role={role} summary={summary} />
           )}
-          {role === 'WARGA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
+          {role === 'WARGA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
             <WargaWorkspace tab={activeTab} onFinanceChange={refreshFinance} />
           )}
+          {activeTab === 'pengurus' && <PengurusPanel />}
           {activeTab === 'ronda' && <RondaPanel readonly={role === 'WARGA'} />}
-          {role === 'BENDAHARA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
+          {role === 'BENDAHARA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
             <BendaharaWorkspace tab={activeTab} onFinanceChange={refreshFinance} />
           )}
-          {role === 'KETUA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
+          {role === 'KETUA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
             <KetuaWorkspace tab={activeTab} />
           )}
-          {role === 'SEKRETARIS' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
+          {role === 'SEKRETARIS' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
             <KetuaWorkspace tab={activeTab} />
           )}
           {isCustomRole && activeTab !== 'ronda' && isBendaharaTab(activeTab) && (

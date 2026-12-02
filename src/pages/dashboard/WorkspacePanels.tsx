@@ -25,6 +25,7 @@ import {
   Shield,
   Trash2,
   Upload,
+  UsersRound,
   Wallet,
   X,
 } from 'lucide-react'
@@ -41,6 +42,7 @@ import {
   printPaymentReceipt,
 } from '../../lib/export'
 import { formatCurrency, formatDate, formatNominalInput, parseNominalInput } from '../../lib/format'
+import { downloadFile } from '../../lib/download'
 import { getProofSignedUrl, uploadPaymentProof } from '../../lib/storage'
 import { getSupabase } from '../../lib/supabase'
 import type {
@@ -52,6 +54,7 @@ import type {
   Payment,
   RondaDayKey,
   RondaSchedule,
+  TenantAccount,
   UnpaidHouseBill,
   WargaProfile,
 } from '../../types'
@@ -122,6 +125,9 @@ function WargaBillsPanel({
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [uploadProgress, setUploadProgress] = useState<string | null>(null)
+  const [qrisDownloadError, setQrisDownloadError] = useState<string | null>(null)
+  const [qrisDownloadSuccess, setQrisDownloadSuccess] = useState<string | null>(null)
+  const [downloadingQris, setDownloadingQris] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const bills = billsResource.data ?? []
@@ -199,6 +205,20 @@ function WargaBillsPanel({
     }
   }
 
+  async function handleQrisDownload() {
+    setDownloadingQris(true)
+    setQrisDownloadError(null)
+    setQrisDownloadSuccess(null)
+    try {
+      await downloadFile(new URL(qrisImage, window.location.href).toString(), 'QRIS-KasKita.jpeg')
+      setQrisDownloadSuccess('Unduhan QRIS dimulai. Periksa folder Download di perangkat Anda.')
+    } catch (reason) {
+      setQrisDownloadError(reason instanceof Error ? reason.message : 'Unduh QRIS gagal.')
+    } finally {
+      setDownloadingQris(false)
+    }
+  }
+
   return (
     <div className="workspace-stack">
       <Card>
@@ -266,11 +286,19 @@ function WargaBillsPanel({
           title="Pembayaran via QRIS"
           description="Pindai QRIS ini untuk membayar tagihan. Unggah bukti transfer setelah pembayaran berhasil."
           action={(
-            <a className="button button-secondary button-small qris-download-button" href={qrisImage} download="QRIS-KasKita.jpeg">
-              <Download size={14} /> Unduh QRIS
-            </a>
+            <Button
+              type="button"
+              variant="secondary"
+              className="button-small qris-download-button"
+              onClick={() => void handleQrisDownload()}
+              disabled={downloadingQris}
+            >
+              <Download size={14} /> {downloadingQris ? 'Mengunduh...' : 'Unduh QRIS'}
+            </Button>
           )}
         />
+        {qrisDownloadError && <Notice>{qrisDownloadError}</Notice>}
+        {qrisDownloadSuccess && <Notice variant="success">{qrisDownloadSuccess}</Notice>}
         <div className="qris-payment-frame">
           <img
             src={qrisImage}
@@ -435,7 +463,7 @@ function WargaProfilePanel() {
   }
 
   const profile = profileResource.data
-  const profileKey = `${profile.fullName}|${profile.headName}|${profile.occupancyStatus}|${profile.phone ?? ''}`
+  const profileKey = `${profile.residentType}|${profile.fullName}|${profile.headName}|${profile.occupancyStatus}|${profile.phone ?? ''}`
 
   return (
     <WargaProfileContent
@@ -507,7 +535,9 @@ function WargaProfileContent({
       })
       await onProfileSaved()
       editProfileDialog.current?.close()
-      setProfileSuccess('Profil dan data hunian berhasil diperbarui.')
+      setProfileSuccess(profile.residentType === 'TENANT'
+        ? 'Nama akun penyewa berhasil diperbarui.'
+        : 'Profil dan data hunian berhasil diperbarui.')
     } catch (reason) {
       setProfileError(reason instanceof Error ? reason.message : 'Profil gagal diperbarui.')
     } finally {
@@ -545,7 +575,9 @@ function WargaProfileContent({
       <Card>
         <SectionTitle
           title="Informasi rumah & akun"
-          description="Identitas unit rumah yang terhubung dengan akun Anda."
+          description={profile.residentType === 'TENANT'
+            ? 'Informasi rumah kontrakan yang terhubung dengan akun penyewa Anda.'
+            : 'Identitas unit rumah yang terhubung dengan akun Anda.'}
           action={(
             <div className="arrears-heading-actions">
               <span className="tiny-count">Rumah {profile.houseCode}</span>
@@ -567,14 +599,21 @@ function WargaProfileContent({
           <span className="house-avatar">{profile.houseCode.slice(0, 1)}</span>
           <div className="arrears-house">
             <strong>{profile.houseCode} · {profile.headName}</strong>
-            <span>Akun: {profile.fullName} · Blok {profile.blockCode} No. {profile.houseNumber} · Username: {profile.username}</span>
+            <span>
+              {profile.residentType === 'TENANT' ? 'Akun penyewa' : 'Akun pemilik'}: {profile.fullName}
+              {' · '}Blok {profile.blockCode} No. {profile.houseNumber} · Username: {profile.username}
+            </span>
             <span className="house-occupancy-label">
-              {profile.occupancyStatus === 'RENTED'
-                ? `Dikontrakan${profile.ownerPhone ? ` · Pemilik: ${profile.ownerPhone}` : ''}`
+              {profile.residentType === 'TENANT'
+                ? 'Penghuni penyewa'
+                : profile.occupancyStatus === 'RENTED'
+                  ? `Dikontrakan${profile.ownerPhone ? ` · Pemilik: ${profile.ownerPhone}` : ''}`
                 : profile.occupancyStatus === 'VACANT'
                   ? 'Belum dihuni'
                   : 'Dihuni pemilik'}
-              {(profile.phone || profile.phoneMasked) ? ` · Telp/WA: ${profile.phone ?? `${profile.phoneMasked} (Terenkripsi)`}` : ''}
+              {profile.residentType === 'OWNER' && (profile.phone || profile.phoneMasked)
+                ? ` · Telp/WA: ${profile.phone ?? `${profile.phoneMasked} (Terenkripsi)`}`
+                : ''}
             </span>
           </div>
           <div className="arrears-count">
@@ -583,7 +622,7 @@ function WargaProfileContent({
         </div>
       </Card>
 
-      <Card>
+      {profile.residentType === 'OWNER' && <Card>
         <SectionTitle
           title="Status Berkas Administrasi (KTP & KK)"
           description="Verifikasi berkas kependudukan resmi oleh Sekretaris lingkungan."
@@ -625,13 +664,15 @@ function WargaProfileContent({
             📌 <b>Catatan Khusus Rumah Kontrakan:</b> Karena rumah berstatus dikontrakan, berkas KTP dan KK yang harus dilampirkan/diserahkan ke Sekretaris masing-masing <b>2 berkas</b> (1 berkas milik Pemilik Rumah dan 1 berkas milik Warga yang Mengontrak).
           </div>
         )}
-      </Card>
+      </Card>}
 
       <dialog className="rbac-modal" ref={editProfileDialog} aria-labelledby="warga-profile-modal-title">
         <div className="rbac-modal-head">
           <div>
             <h2 id="warga-profile-modal-title">Perbarui data profil</h2>
-            <p>Sesuaikan nama akun, kepala warga, status hunian, atau nomor kontak.</p>
+            <p>{profile.residentType === 'TENANT'
+              ? 'Perbarui nama yang digunakan untuk akun penyewa.'
+              : 'Sesuaikan nama akun, kepala warga, status hunian, atau nomor kontak.'}</p>
           </div>
           <button
             className="rbac-modal-close"
@@ -665,7 +706,7 @@ function WargaProfileContent({
                 required
               />
             </label>
-            <label className="field field-wide">
+            {profile.residentType === 'OWNER' && <label className="field field-wide">
               <span>Nama kepala warga</span>
               <input
                 maxLength={120}
@@ -674,8 +715,8 @@ function WargaProfileContent({
                 disabled={!canUpdate || savingProfile}
                 required
               />
-            </label>
-            <label className="field">
+            </label>}
+            {profile.residentType === 'OWNER' && <label className="field">
               <span>Status hunian</span>
               <select
                 value={occupancyStatus}
@@ -686,8 +727,8 @@ function WargaProfileContent({
                 <option value="RENTED">Dikontrakan</option>
                 <option value="VACANT">Belum dihuni</option>
               </select>
-            </label>
-            <label className="field">
+            </label>}
+            {profile.residentType === 'OWNER' && <label className="field">
               <span>No. WhatsApp / Telepon <small>(opsional)</small></span>
               <input
                 type="tel"
@@ -697,8 +738,8 @@ function WargaProfileContent({
                 onChange={(event) => setPhone(event.target.value)}
                 disabled={!canUpdate || savingProfile}
               />
-            </label>
-            {occupancyStatus === 'RENTED' && (
+            </label>}
+            {profile.residentType === 'OWNER' && occupancyStatus === 'RENTED' && (
               <label className="field field-wide">
                 <span>Nomor HP / WhatsApp Pemilik Rumah <small>(Yang Mengontrakkan)</small> <span style={{ color: '#dc2626' }}>*</span></span>
                 <input
@@ -1509,6 +1550,7 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
   const unpaidBillsResource = useResource<UnpaidHouseBill[]>('/api/bendahara/bills/unpaid')
   const approvedMonthlyResource = useResource<Payment[]>('/api/bendahara/payments/approved-monthly')
   const incomeDialog = useRef<HTMLDialogElement>(null)
+  const cashDialog = useRef<HTMLDialogElement>(null)
   const [fundId, setFundId] = useState('')
   const [source, setSource] = useState('')
   const [amount, setAmount] = useState('')
@@ -1622,6 +1664,7 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
       setSuccess(
         `Pembayaran tunai ${selectedCashBill.houseCode} (${selectedCashBill.fundName} · ${selectedCashBill.periodKey}) tercatat dan tagihan menjadi lunas.`,
       )
+      cashDialog.current?.close()
       await Promise.all([unpaidBillsResource.reload(), onFinanceChange()])
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Pembayaran tunai gagal dicatat.')
@@ -1709,7 +1752,24 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
       </Card>
 
       <Card>
-        <SectionTitle title="Pembayaran tunai tagihan" description="Tagihan dibayar penuh dan langsung berstatus lunas." />
+        <SectionTitle
+          title="Pembayaran tunai tagihan"
+          description="Tagihan dibayar penuh dan langsung berstatus lunas."
+          action={
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setError(null)
+                setSuccess(null)
+                cashDialog.current?.showModal()
+              }}
+              disabled={busy || unpaidBills.length === 0}
+            >
+              <Wallet size={17} /> Catat pembayaran tunai
+            </Button>
+          }
+        />
         {unpaidBillsResource.error && <Notice>{unpaidBillsResource.error}</Notice>}
         {unpaidBillsResource.loading && !unpaidBillsResource.data ? (
           <LoadingState />
@@ -1719,7 +1779,33 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
             description="Semua tagihan rumah aktif saat ini sudah lunas atau sedang menunggu verifikasi."
           />
         ) : (
-          <>
+          <dialog
+            className="rbac-modal"
+            ref={cashDialog}
+            aria-labelledby="cash-payment-dialog-title"
+            onCancel={(event) => {
+              if (busy) event.preventDefault()
+            }}
+          >
+            <div className="rbac-modal-head">
+              <div>
+                <h2 id="cash-payment-dialog-title">Pembayaran tunai tagihan</h2>
+                <p>Pilih rumah dan tagihan yang dibayar penuh secara tunai.</p>
+              </div>
+              <button
+                className="rbac-modal-close"
+                type="button"
+                aria-label="Tutup pembayaran tunai"
+                onClick={() => {
+                  setError(null)
+                  cashDialog.current?.close()
+                }}
+                disabled={busy}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {error && <Notice>{error}</Notice>}
             <div className="payment-filter-panel">
               <div className="payment-filter-heading">
                 <strong>Cari tagihan ({filteredUnpaidBills.length} dari {unpaidBills.length})</strong>
@@ -1755,49 +1841,59 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
             </div>
             {filteredUnpaidBills.length === 0 ? (
               <EmptyState title="Tagihan tidak ditemukan" description="Coba ubah kata kunci atau reset filter." />
-            ) : <form className="form-grid" onSubmit={recordCash}>
-            <label className="field">
-              <span>Pilih rumah</span>
-              <select
-                value={activeHouse ? String(activeHouse.houseId) : ''}
-                onChange={(event) => {
-                  setSelectedHouseId(event.target.value)
-                  setSelectedCashBillId('')
-                }}
-                required
-              >
-                {housesWithUnpaid.map((house) => (
-                  <option key={house.houseId} value={house.houseId}>
-                    {house.houseCode} · {house.headName} ({house.count} tagihan)
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>Tagihan belum lunas</span>
-              <select
-                value={selectedCashBill ? String(selectedCashBill.billId) : ''}
-                onChange={(event) => setSelectedCashBillId(event.target.value)}
-                required
-              >
-                {houseUnpaidBills.map((bill) => (
-                  <option key={bill.billId} value={bill.billId}>
-                    {bill.fundName} · {bill.periodKey}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field field-wide">
-              <span>Nominal diterima</span>
-              <input value={selectedCashBill ? formatCurrency(selectedCashBill.amountDue) : ''} readOnly />
-            </label>
-            <div className="field-wide form-actions">
-              <Button type="submit" variant="secondary" disabled={busy || !selectedCashBill}>
-                <Wallet size={17} /> {busy ? 'Mencatat...' : 'Catat pembayaran tunai'}
-              </Button>
-            </div>
-          </form>}
-          </>
+            ) : (
+              <form className="form-grid" onSubmit={recordCash}>
+                <label className="field">
+                  <span>Pilih rumah</span>
+                  <select
+                    value={activeHouse ? String(activeHouse.houseId) : ''}
+                    onChange={(event) => {
+                      setSelectedHouseId(event.target.value)
+                      setSelectedCashBillId('')
+                    }}
+                    required
+                  >
+                    {housesWithUnpaid.map((house) => (
+                      <option key={house.houseId} value={house.houseId}>
+                        {house.houseCode} · {house.headName} ({house.count} tagihan)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Tagihan belum lunas</span>
+                  <select
+                    value={selectedCashBill ? String(selectedCashBill.billId) : ''}
+                    onChange={(event) => setSelectedCashBillId(event.target.value)}
+                    required
+                  >
+                    {houseUnpaidBills.map((bill) => (
+                      <option key={bill.billId} value={bill.billId}>
+                        {bill.fundName} · {bill.periodKey}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field field-wide">
+                  <span>Nominal diterima</span>
+                  <input value={selectedCashBill ? formatCurrency(selectedCashBill.amountDue) : ''} readOnly />
+                </label>
+                <div className="field-wide form-actions">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => cashDialog.current?.close()}
+                    disabled={busy}
+                  >
+                    Batal
+                  </Button>
+                  <Button type="submit" variant="secondary" disabled={busy || !selectedCashBill}>
+                    <Wallet size={17} /> {busy ? 'Mencatat...' : 'Catat pembayaran tunai'}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </dialog>
         )}
       </Card>
 
@@ -1895,6 +1991,7 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
   const [selectedDocFilter, setSelectedDocFilter] = useState<string>('ALL')
   const [verifyingHouse, setVerifyingHouse] = useState<HouseArrears | null>(null)
   const [deletingHouse, setDeletingHouse] = useState<HouseArrears | null>(null)
+  const [managingTenantsHouse, setManagingTenantsHouse] = useState<HouseArrears | null>(null)
   const verifyDocsDialog = useRef<HTMLDialogElement>(null)
   const deleteWargaDialog = useRef<HTMLDialogElement>(null)
 
@@ -1933,6 +2030,9 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
   const canCreate = !compact && Boolean(permission?.canCreate || isManagerRole)
   const canUpdate = !compact && Boolean(permission?.canUpdate || isManagerRole)
   const canDelete = !compact && Boolean(permission?.canDelete || isManagerRole)
+  const canManageTenants = !compact
+    && Boolean(permission?.canUpdate)
+    && (user?.role === 'SEKRETARIS' || user?.role === 'ADMIN')
   const canExport = !compact && canExportDocuments(user)
 
   function openHouseForm(house: HouseArrears | null = null) {
@@ -2314,6 +2414,18 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
                       <FileCheck size={14} /> Berkas
                     </Button>
                   )}
+                  {canManageTenants && row.isActive && row.occupancyStatus === 'RENTED' && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="button-small"
+                      onClick={() => setManagingTenantsHouse(row)}
+                      aria-label={`Kelola akun penyewa rumah ${row.houseCode}`}
+                      disabled={updatingHouseId !== null}
+                    >
+                      <UsersRound size={14} /> Akun penyewa
+                    </Button>
+                  )}
                   {row.claimCode && (
                     <Button
                       type="button"
@@ -2462,6 +2574,13 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
           />
         )}
       </dialog>
+      {managingTenantsHouse && (
+        <TenantAccountsDialog
+          key={managingTenantsHouse.houseId}
+          house={managingTenantsHouse}
+          onClose={() => setManagingTenantsHouse(null)}
+        />
+      )}
       <dialog className="rbac-modal" ref={deleteWargaDialog} aria-labelledby="delete-warga-title">
         <div className="rbac-modal-head">
           <div>
@@ -2499,6 +2618,215 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
         )}
       </dialog>
     </Card>
+  )
+}
+
+function TenantAccountsDialog({
+  house,
+  onClose,
+}: {
+  house: HouseArrears
+  onClose: () => void
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const [tenants, setTenants] = useState<TenantAccount[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [updatingTenantId, setUpdatingTenantId] = useState<string | null>(null)
+  const [username, setUsername] = useState('')
+  const [fullName, setFullName] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
+  const path = `/api/sekretaris/houses/${house.houseId}/tenants`
+
+  async function reloadTenants() {
+    setLoading(true)
+    setError(null)
+    try {
+      setTenants(await api<TenantAccount[]>(path))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Daftar akun penyewa gagal dimuat.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    const dialog = dialogRef.current
+    dialog?.showModal()
+    void api<TenantAccount[]>(path)
+      .then((accounts) => {
+        if (active) setTenants(accounts)
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(reason instanceof Error ? reason.message : 'Daftar akun penyewa gagal dimuat.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+      dialog?.close()
+    }
+  }, [path])
+
+  async function createTenant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSaving(true)
+    setError(null)
+    setSuccess(null)
+    try {
+      const result = await api<{ message: string }>(path, {
+        method: 'POST',
+        body: jsonBody({
+          action: 'create',
+          username: username.trim(),
+          fullName: fullName.trim(),
+          password,
+        }),
+      })
+      setUsername('')
+      setFullName('')
+      setPassword('')
+      setSuccess(result.message)
+      await reloadTenants()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Akun penyewa gagal dibuat.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function setTenantActive(tenant: TenantAccount, isActive: boolean) {
+    const verb = isActive ? 'aktifkan' : 'nonaktifkan'
+    const confirmation = isActive
+      ? `Aktifkan kembali akun ${tenant.username}? Pastikan akun ini masih milik penyewa yang sama.`
+      : `Nonaktifkan akun ${tenant.username}? Riwayat pembayaran tetap tersimpan.`
+    if (!window.confirm(confirmation)) {
+      return
+    }
+    setUpdatingTenantId(tenant.id)
+    setError(null)
+    setSuccess(null)
+    try {
+      const result = await api<{ message: string }>(path, {
+        method: 'POST',
+        body: jsonBody({ action: 'set-active', userId: tenant.id, isActive }),
+      })
+      setSuccess(result.message)
+      await reloadTenants()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : `Gagal ${verb} akun penyewa.`)
+    } finally {
+      setUpdatingTenantId(null)
+    }
+  }
+
+  return (
+    <dialog
+      className="rbac-modal"
+      ref={dialogRef}
+      aria-labelledby="tenant-accounts-title"
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+    >
+      <div className="rbac-modal-head">
+        <div>
+          <h2 id="tenant-accounts-title">Akun penyewa · {house.houseCode}</h2>
+          <p>Akun penyewa melihat tagihan dan layanan rumah. Data pemilik dan dokumen pemilik tetap terlindungi.</p>
+        </div>
+        <button
+          className="rbac-modal-close"
+          type="button"
+          aria-label="Tutup pengelolaan akun penyewa"
+          onClick={onClose}
+          disabled={saving || updatingTenantId !== null}
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      <div className="rbac-create-form">
+        {error && <Notice>{error}</Notice>}
+        {success && <Notice variant="success">{success}</Notice>}
+
+        <h3>Akun pada rumah ini</h3>
+        {loading ? (
+          <LoadingState label="Memuat akun penyewa..." />
+        ) : tenants.length ? (
+          <div className="workspace-stack">
+            {tenants.map((tenant) => (
+              <div className="arrears-row" key={tenant.id}>
+                <div className="arrears-house">
+                  <strong>{tenant.fullName}</strong>
+                  <span>Username: {tenant.username} · {tenant.isActive ? 'Aktif' : 'Nonaktif'}</span>
+                </div>
+                <Button
+                  type="button"
+                  variant={tenant.isActive ? 'ghost' : 'secondary'}
+                  className="button-small"
+                  disabled={updatingTenantId !== null}
+                  onClick={() => void setTenantActive(tenant, !tenant.isActive)}
+                >
+                  <Power size={14} /> {tenant.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                </Button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyState title="Belum ada akun penyewa" description="Buat akun jika penyewa perlu mengakses layanan warga." />
+        )}
+
+        <h3>Tambah akun penyewa</h3>
+        <form className="rbac-create-grid" onSubmit={(event) => void createTenant(event)}>
+          <label className="field">
+            <span>Nama lengkap</span>
+            <input
+              autoComplete="name"
+              maxLength={120}
+              required
+              value={fullName}
+              onChange={(event) => setFullName(event.target.value)}
+              disabled={saving}
+            />
+          </label>
+          <label className="field">
+            <span>Username login</span>
+            <input
+              autoComplete="username"
+              maxLength={30}
+              pattern="[A-Za-z0-9._-]{1,30}"
+              required
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              disabled={saving}
+            />
+          </label>
+          <label className="field field-wide">
+            <span>Password awal <small>(minimal 6 karakter)</small></span>
+            <input
+              autoComplete="new-password"
+              minLength={6}
+              maxLength={72}
+              required
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              disabled={saving}
+            />
+          </label>
+          <div className="form-actions field-wide">
+            <Button className="button-small" type="submit" disabled={saving}>
+              {saving ? 'Membuat akun...' : 'Buat akun penyewa'}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </dialog>
   )
 }
 
@@ -2953,11 +3281,19 @@ function getTodayRondaDayKey(): RondaDayKey {
 
 export function WargaRondaInfoCard() {
   const { user } = useAuth()
+  const profileResource = useResource<WargaProfile>('/api/warga/profile')
+  if (profileResource.loading && !profileResource.data) return null
+  if (profileResource.error) return <Notice>{profileResource.error}</Notice>
+  if (!profileResource.data) return <Notice>Profil warga tidak tersedia.</Notice>
+  if (profileResource.data.blockCode.trim().toUpperCase() === 'B') return null
+
+  return <WargaRondaScheduleCard myHouseId={user?.houseId ?? null} />
+}
+
+function WargaRondaScheduleCard({ myHouseId }: { myHouseId: number | null }) {
   const resource = useResource<RondaSchedule[]>('/api/ronda/schedules')
   const schedules = resource.data ?? []
 
-  // Cari jadwal untuk rumah warga yang sedang login
-  const myHouseId = user?.houseId
   const mySchedules = schedules.filter((s) => s.houseId === myHouseId)
   const todayKey = getTodayRondaDayKey()
   const todaySchedules = schedules.filter((s) => s.dayKey === todayKey)

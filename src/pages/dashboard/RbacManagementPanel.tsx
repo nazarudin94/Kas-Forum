@@ -36,6 +36,7 @@ interface RbacUser {
   full_name: string
   role_id: number
   warga_id: number | null
+  resident_type: 'STAFF' | 'OWNER' | 'TENANT'
   is_active: boolean
 }
 
@@ -178,11 +179,11 @@ export function RbacManagementPanel({ section }: { section: 'users' | 'role-menu
       let houseRows: HouseRecord[] = []
       if (section === 'users') {
         const [userResult, wargaResult, houseResult] = await Promise.all([
-          supabase.from('users').select('id, username, full_name, role_id, warga_id, is_active').order('username'),
+          supabase.from('users').select('id, username, full_name, role_id, warga_id, resident_type, is_active').order('username'),
           supabase.from('warga').select('id, house_id, head_name').order('id'),
           supabase.from('houses').select('id, house_code').order('house_code'),
         ])
-        userRows = requireRows(userResult, 'pengguna')
+        userRows = requireRows(userResult, 'pengguna').filter((row) => row.resident_type !== 'TENANT')
         wargaRows = requireRows(wargaResult, 'data warga')
         houseRows = requireRows(houseResult, 'rumah')
       }

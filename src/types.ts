@@ -110,6 +110,17 @@ export interface FinanceFund {
   createdAt: string
 }
 
+export interface PengurusMember {
+  id: number
+  position: string
+  fullName: string
+  blockCode: string
+  houseNumber: string
+  phone: string
+  createdAt: string
+  updatedAt: string
+}
+
 export interface Expense {
   id: number
   fundId: number
@@ -169,6 +180,7 @@ export interface UnpaidHouseBill {
 export interface WargaProfile {
   username: string
   fullName: string
+  residentType: 'OWNER' | 'TENANT'
   houseCode: string
   blockCode: string
   houseNumber: string
@@ -179,5 +191,13 @@ export interface WargaProfile {
   kkVerified?: boolean
   phone: string | null
   phoneMasked?: string | null
+  createdAt: string
+}
+
+export interface TenantAccount {
+  id: string
+  username: string
+  fullName: string
+  isActive: boolean
   createdAt: string
 }

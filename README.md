@@ -27,6 +27,7 @@ FE berjalan sebagai static site; deploy Vercel **tidak** menerapkan migration at
 
 - Login dan perubahan password wajib.
 - Warga: ringkasan kas, tagihan pribadi, pengajuan pembayaran, dan pengeluaran terverifikasi.
+- Warga: menu **Pengurus** menampilkan susunan pengurus lingkungan dan aksesnya diatur melalui **Role Menu**.
 - Bendahara: verifikasi pembayaran, pengelolaan pos/tagihan, pemasukan, pengeluaran, pembayaran tunai, dan reset PIN.
 - Ketua: ringkasan, rekap tagihan per rumah, pengeluaran, dan log verifikasi read-only.
 

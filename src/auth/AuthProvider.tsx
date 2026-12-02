@@ -48,7 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: profile, error: profileError } = await supabase
       .from('users')
-      .select('id, username, full_name, role_id, warga_id, must_change_password, is_active')
+      .select('id, username, full_name, role_id, warga_id, house_id, resident_type, must_change_password, is_active')
       .eq('id', authData.user.id)
       .single()
     if (profileError) throw profileError
@@ -70,7 +70,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!isUserRole(role.role_key)) throw new Error('Peran akun tidak valid.')
 
     let houseId: number | null = null
-    if (profile.warga_id !== null) {
+    if (profile.resident_type === 'TENANT') {
+      if (profile.house_id === null) throw new Error('Akun penyewa belum terhubung ke rumah.')
+      houseId = Number(profile.house_id)
+    } else if (profile.warga_id !== null) {
       const { data: warga, error: wargaError } = await supabase
         .from('warga')
         .select('house_id')

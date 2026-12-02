@@ -62,6 +62,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [showRecoveryHelp, setShowRecoveryHelp] = useState(false)
 
   const claimableHousesResource = useResource<ClaimableHouse[]>(
     mode === 'claim' ? '/api/public/claimable-houses' : null,
@@ -127,6 +128,7 @@ export function LoginPage() {
   function switchMode(nextMode: AuthMode) {
     setMode(nextMode)
     setError(null)
+    setShowRecoveryHelp(false)
     if (nextMode === 'claim') {
       void claimableHousesResource.reload()
     }
@@ -301,6 +303,27 @@ export function LoginPage() {
                     </button>
                   </span>
                 </label>
+                <div className="login-forgot-row">
+                  <button
+                    className="login-forgot-link"
+                    type="button"
+                    aria-expanded={showRecoveryHelp}
+                    aria-controls="login-recovery-help"
+                    onClick={() => setShowRecoveryHelp((visible) => !visible)}
+                  >
+                    {showRecoveryHelp ? 'Tutup panduan' : 'Lupa password?'}
+                  </button>
+                </div>
+                {showRecoveryHelp && (
+                  <div className="login-recovery-help" id="login-recovery-help" role="status">
+                    <strong>Reset password secara manual</strong>
+                    <p>
+                      Hubungi Bendahara atau Admin. Sampaikan nama dan kode rumah/username agar akun dapat
+                      diverifikasi dan dibantu reset. Jangan berikan password lama, kode klaim,
+                      atau foto KTP/KK melalui chat.
+                    </p>
+                  </div>
+                )}
                 <label
                   style={{
                     display: 'inline-flex',

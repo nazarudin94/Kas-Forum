@@ -27,6 +27,28 @@ function bodyOf(options: RequestInit) {
   return parsed as Record<string, unknown>
 }
 
+function pengurusPayload(body: Record<string, unknown>) {
+  const requiredText = (key: string, label: string, maxLength: number) => {
+    const value = typeof body[key] === 'string' ? body[key].trim() : ''
+    if (!value) throw new Error(`${label} wajib diisi.`)
+    if (value.length > maxLength) throw new Error(`${label} maksimal ${maxLength} karakter.`)
+    return value
+  }
+
+  const phone = requiredText('phone', 'Nomor HP', 30)
+  if (!/^[0-9+() -]{6,30}$/.test(phone)) {
+    throw new Error('Nomor HP hanya boleh berisi angka, spasi, +, tanda kurung, atau tanda hubung.')
+  }
+
+  return {
+    position: requiredText('position', 'Jabatan', 80),
+    full_name: requiredText('fullName', 'Nama', 120),
+    block_code: requiredText('blockCode', 'Blok', 20),
+    house_number: requiredText('houseNumber', 'Nomor rumah', 30),
+    phone,
+  }
+}
+
 function currentJakartaPeriod(): string {
   const parts = new Intl.DateTimeFormat('en', {
     timeZone: 'Asia/Jakarta',
@@ -67,6 +89,19 @@ function mapFund(row: Row) {
     dueDay: row.due_day !== null && row.due_day !== undefined ? Number(row.due_day) : null,
     status: row.status,
     createdAt: row.created_at,
+  }
+}
+
+function mapPengurusMember(row: Row) {
+  return {
+    id: Number(row.id),
+    position: row.position,
+    fullName: row.full_name,
+    blockCode: row.block_code,
+    houseNumber: row.house_number,
+    phone: row.phone,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   }
 }
 
@@ -116,6 +151,89 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
   if (path === '/api/public/summary' && method === 'GET') {
     return unwrap(await supabase.rpc('get_public_finance_summary')) as T
+  }
+
+  if (path === '/api/pengurus/members' && method === 'GET') {
+    const rows = unwrapRows(await supabase
+      .from('pengurus_members')
+      .select('id, position, full_name, block_code, house_number, phone, created_at, updated_at')
+      .order('position')
+      .order('full_name'))
+    return rows.map((row) => mapPengurusMember(row as Row)) as T
+  }
+
+  if (path === '/api/pengurus/members' && method === 'POST') {
+    const result = unwrap(await supabase
+      .from('pengurus_members')
+      .insert(pengurusPayload(body))
+      .select('id')
+      .single())
+    if (!result) throw new Error('Supabase tidak mengembalikan data pengurus yang dibuat.')
+    return { id: Number(result.id), message: 'Data pengurus berhasil ditambahkan.' } as T
+  }
+
+  const pengurusMatch = path.match(/^\/api\/pengurus\/members\/(\d+)$/)
+  if (pengurusMatch && method === 'PUT') {
+    const result = unwrap(await supabase
+      .from('pengurus_members')
+      .update({ ...pengurusPayload(body), updated_at: new Date().toISOString() })
+      .eq('id', Number(pengurusMatch[1]))
+      .select('id')
+      .single())
+    if (!result) throw new Error('Supabase tidak mengembalikan data pengurus yang diperbarui.')
+    return { id: Number(result.id), message: 'Data pengurus berhasil diperbarui.' } as T
+  }
+
+  if (pengurusMatch && method === 'DELETE') {
+    const result = unwrap(await supabase
+      .from('pengurus_members')
+      .delete()
+      .eq('id', Number(pengurusMatch[1]))
+      .select('id')
+      .single())
+    if (!result) throw new Error('Data pengurus tidak ditemukan untuk dihapus.')
+    return { message: 'Data pengurus berhasil dihapus.' } as T
+  }
+
+  const tenantAccountsMatch = path.match(/^\/api\/sekretaris\/houses\/(\d+)\/tenants$/)
+  if (tenantAccountsMatch && (method === 'GET' || method === 'POST')) {
+    const { data, error } = await supabase.functions.invoke('tenant-user-management', {
+      body: {
+        ...(method === 'GET' ? { action: 'list' } : body),
+        houseId: Number(tenantAccountsMatch[1]),
+        schema: getSupabaseSchema(),
+      },
+    })
+    if (error) {
+      let message = error.message
+      if ('context' in error && error.context instanceof Response) {
+        try {
+          const errorPayload: unknown = await error.context.clone().json()
+          if (
+            typeof errorPayload === 'object'
+            && errorPayload !== null
+            && 'message' in errorPayload
+            && typeof errorPayload.message === 'string'
+          ) {
+            message = errorPayload.message
+          }
+        } catch {
+          message = error.message
+        }
+      }
+      throw new Error(message || 'Pengelolaan akun penyewa gagal.')
+    }
+    if (method === 'GET') {
+      if (!Array.isArray(data?.tenants)) throw new Error('Supabase tidak mengembalikan daftar akun penyewa.')
+      return data.tenants.map((row: Row) => ({
+        id: String(row.id),
+        username: row.username,
+        fullName: row.full_name,
+        isActive: Boolean(row.is_active),
+        createdAt: row.created_at,
+      })) as T
+    }
+    return data as T
   }
 
   if (path === '/api/public/claimable-houses' && method === 'GET') {
