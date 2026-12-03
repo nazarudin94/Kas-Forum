@@ -357,6 +357,25 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     return { message: 'Profil berhasil diperbarui.' } as T
   }
 
+  if (path === '/api/warga/documents' && method === 'GET') {
+    const rows = unwrapRows(await supabase
+      .from('resident_documents')
+      .select('id, house_id, resident_type, resident_name, document_type, object_path, status, review_note, uploaded_at, reviewed_at')
+      .order('document_type'))
+    return rows.map((row) => ({
+      id: Number(row.id),
+      houseId: Number(row.house_id),
+      residentType: row.resident_type,
+      residentName: row.resident_name,
+      documentType: row.document_type,
+      objectPath: row.object_path,
+      status: row.status,
+      reviewNote: row.review_note ?? null,
+      uploadedAt: row.uploaded_at,
+      reviewedAt: row.reviewed_at ?? null,
+    })) as T
+  }
+
   if (path === '/api/warga/payments' && method === 'GET') {
     const rows = unwrapRows(await supabase
       .from('payments')
@@ -589,6 +608,38 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
         outstandingAmount: row.outstanding_amount,
       }
     }) as T
+  }
+
+  const houseDocumentsMatch = path.match(/^\/api\/sekretaris\/houses\/(\d+)\/documents$/)
+  if (houseDocumentsMatch && method === 'GET') {
+    const rows = unwrapRows(await supabase
+      .from('resident_documents')
+      .select('id, house_id, resident_type, resident_name, document_type, object_path, status, review_note, uploaded_at, reviewed_at')
+      .eq('house_id', Number(houseDocumentsMatch[1]))
+      .order('resident_type')
+      .order('document_type'))
+    return rows.map((row) => ({
+      id: Number(row.id),
+      houseId: Number(row.house_id),
+      residentType: row.resident_type,
+      residentName: row.resident_name,
+      documentType: row.document_type,
+      objectPath: row.object_path,
+      status: row.status,
+      reviewNote: row.review_note ?? null,
+      uploadedAt: row.uploaded_at,
+      reviewedAt: row.reviewed_at ?? null,
+    })) as T
+  }
+
+  const documentReviewMatch = path.match(/^\/api\/sekretaris\/resident-documents\/(\d+)\/review$/)
+  if (documentReviewMatch && method === 'POST') {
+    unwrap(await supabase.rpc('review_resident_document', {
+      requested_document_id: Number(documentReviewMatch[1]),
+      requested_status: String(body.status ?? ''),
+      requested_note: body.note ? String(body.note) : null,
+    }))
+    return { message: 'Status dokumen berhasil diperbarui.' } as T
   }
 
   if (path === '/api/sekretaris/warga/verify-docs' && method === 'POST') {

@@ -194,6 +194,22 @@ export interface WargaProfile {
   createdAt: string
 }
 
+export type ResidentDocumentType = 'KTP' | 'KK'
+export type ResidentDocumentStatus = 'PENDING' | 'VERIFIED' | 'REJECTED'
+
+export interface ResidentDocument {
+  id: number
+  houseId: number
+  residentType: 'OWNER' | 'TENANT'
+  residentName: string
+  documentType: ResidentDocumentType
+  objectPath: string
+  status: ResidentDocumentStatus
+  reviewNote: string | null
+  uploadedAt: string
+  reviewedAt: string | null
+}
+
 export interface TenantAccount {
   id: string
   username: string

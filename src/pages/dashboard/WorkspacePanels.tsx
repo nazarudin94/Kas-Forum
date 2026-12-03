@@ -43,7 +43,12 @@ import {
 } from '../../lib/export'
 import { formatCurrency, formatDate, formatNominalInput, parseNominalInput } from '../../lib/format'
 import { downloadFile } from '../../lib/download'
-import { getProofSignedUrl, uploadPaymentProof } from '../../lib/storage'
+import {
+  getProofSignedUrl,
+  getResidentDocumentSignedUrl,
+  uploadPaymentProof,
+  uploadResidentDocument,
+} from '../../lib/storage'
 import { getSupabase } from '../../lib/supabase'
 import type {
   Bill,
@@ -54,6 +59,8 @@ import type {
   Payment,
   RondaDayKey,
   RondaSchedule,
+  ResidentDocument,
+  ResidentDocumentType,
   TenantAccount,
   UnpaidHouseBill,
   WargaProfile,
@@ -621,6 +628,8 @@ function WargaProfileContent({
           </div>
         </div>
       </Card>
+
+      <ResidentDocumentsPanel profile={profile} />
 
       {profile.residentType === 'OWNER' && <Card>
         <SectionTitle
@@ -2601,6 +2610,7 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
           <VerifyDocsForm
             key={verifyingHouse.houseId}
             house={verifyingHouse}
+            canReviewDigitalDocs={user?.role === 'SEKRETARIS' || user?.role === 'ADMIN'}
             onSaved={async (message) => {
               verifyDocsDialog.current?.close()
               setVerifyingHouse(null)
@@ -3025,10 +3035,12 @@ function HouseRecordForm({
 
 function VerifyDocsForm({
   house,
+  canReviewDigitalDocs,
   onSaved,
   onCancel,
 }: {
   house: HouseArrears
+  canReviewDigitalDocs: boolean
   onSaved: (message: string) => Promise<void>
   onCancel: () => void
 }) {
@@ -3107,11 +3119,13 @@ function VerifyDocsForm({
         </div>
       </div>
 
+      {canReviewDigitalDocs && <HouseResidentDocuments houseId={house.houseId} />}
+
       {house.occupancyStatus === 'RENTED' && (
         <div style={{ marginBottom: '14px', padding: '10px 12px', background: '#eff6ff', borderRadius: '8px', border: '1px solid #bfdbfe', fontSize: '12px', color: '#1e3a8a' }}>
           <strong>ℹ️ Catatan Rumah Dikontrakan:</strong>
           <div style={{ marginTop: '2px' }}>
-            Pastikan berkas KTP dan KK yang diserahkan/diverifikasi lengkap <b>2 berkas</b> (1 berkas milik Pemilik Rumah dan 1 berkas milik Warga yang Mengontrak).
+            Berkas digital pemilik dan penyewa dikelola terpisah. Setiap akun hanya dapat melihat dokumennya sendiri.
           </div>
         </div>
       )}
@@ -3129,7 +3143,7 @@ function VerifyDocsForm({
               KTP (Kartu Tanda Penduduk) Sudah Diserahkan
             </strong>
             <span style={{ fontSize: '12px', color: '#687e72' }}>
-              Warga telah menyerahkan atau menunjukkan dokumen KTP yang sah kepada Sekretaris.
+              Status penyerahan berkas fisik milik warga pemilik rumah.
             </span>
           </div>
         </label>
@@ -3146,25 +3160,162 @@ function VerifyDocsForm({
               KK (Kartu Keluarga) Sudah Diserahkan
             </strong>
             <span style={{ fontSize: '12px', color: '#687e72' }}>
-              Warga telah menyerahkan atau menunjukkan dokumen Kartu Keluarga yang sah kepada Sekretaris.
+              Status penyerahan berkas fisik milik warga pemilik rumah.
             </span>
           </div>
         </label>
       </div>
 
       <p style={{ fontSize: '11px', color: '#687e72', margin: '0 0 16px' }}>
-        💡 Status verifikasi berkas ini akan langsung tampil di akun warga pada profil/dashboard warga.
+        Status berkas fisik tetap dapat dicatat terpisah dari pemeriksaan dokumen digital.
       </p>
 
       <div className="form-actions">
         <Button className="button-small" type="submit" disabled={submitting}>
-          {submitting ? 'Menyimpan...' : 'Simpan Verifikasi Berkas'}
+          {submitting ? 'Menyimpan...' : 'Simpan Verifikasi Berkas Fisik'}
         </Button>
         <Button className="button-small" type="button" variant="secondary" onClick={onCancel} disabled={submitting}>
           Batal
         </Button>
       </div>
     </form>
+  )
+}
+
+function HouseResidentDocuments({ houseId }: { houseId: number }) {
+  const documentsResource = useResource<ResidentDocument[]>(`/api/sekretaris/houses/${houseId}/documents`)
+
+  return (
+    <section style={{ marginBottom: '16px', padding: '12px', border: '1px solid #dce5df', borderRadius: '10px' }}>
+      <h3 style={{ margin: '0 0 8px', fontSize: '14px', color: '#163326' }}>Dokumen digital untuk ditinjau</h3>
+      {documentsResource.error && <Notice>{documentsResource.error}</Notice>}
+      {documentsResource.loading && !documentsResource.data ? <LoadingState label="Memuat dokumen..." /> : (
+        !documentsResource.data?.length
+          ? <p style={{ margin: 0, fontSize: '12px', color: '#687e72' }}>Belum ada dokumen digital yang diunggah untuk rumah ini.</p>
+          : <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {documentsResource.data.map((document) => (
+              <HouseResidentDocumentRow
+                key={document.id}
+                document={document}
+                onReviewed={documentsResource.reload}
+              />
+            ))}
+          </div>
+      )}
+    </section>
+  )
+}
+
+function HouseResidentDocumentRow({
+  document,
+  onReviewed,
+}: {
+  document: ResidentDocument
+  onReviewed: () => Promise<void>
+}) {
+  const previewDialog = useRef<HTMLDialogElement>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function showPreview() {
+    setError(null)
+    try {
+      setPreviewUrl(await getResidentDocumentSignedUrl(document.objectPath))
+      previewDialog.current?.showModal()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Dokumen tidak dapat dibuka.')
+    }
+  }
+
+  async function review(status: 'VERIFIED' | 'REJECTED') {
+    if (status === 'REJECTED' && !note.trim()) {
+      setError('Tambahkan catatan perbaikan sebelum menolak dokumen.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      await api(`/api/sekretaris/resident-documents/${document.id}/review`, {
+        method: 'POST',
+        body: jsonBody({ status, note: note.trim() || null }),
+      })
+      setNote('')
+      await onReviewed()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Status dokumen gagal diperbarui.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const statusLabel = document.status === 'VERIFIED'
+    ? 'Terverifikasi'
+    : document.status === 'REJECTED'
+      ? 'Perlu diperbaiki'
+      : 'Menunggu pemeriksaan'
+  const statusColor = document.status === 'VERIFIED' ? '#15803d' : document.status === 'REJECTED' ? '#b91c1c' : '#b45309'
+
+  return (
+    <article style={{ padding: '10px', border: '1px solid #e2e8e4', borderRadius: '8px', background: '#fff' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '8px', alignItems: 'center' }}>
+        <div>
+          <strong style={{ display: 'block', color: '#163326', fontSize: '13px' }}>
+            {document.residentName} · {document.residentType === 'TENANT' ? 'Penyewa' : 'Pemilik'} · {document.documentType}
+          </strong>
+          <small style={{ color: statusColor }}>{statusLabel} · Diunggah {formatDate(document.uploadedAt)}</small>
+        </div>
+        <Button type="button" variant="secondary" className="button-small" onClick={() => void showPreview()}>
+          <Eye size={14} /> Lihat dokumen
+        </Button>
+      </div>
+      {document.reviewNote && <p style={{ margin: '6px 0 0', color: '#687e72', fontSize: '12px' }}>Catatan: {document.reviewNote}</p>}
+      {error && <Notice>{error}</Notice>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+        <input
+          type="text"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          maxLength={500}
+          placeholder="Catatan jika perlu perbaikan"
+          aria-label={`Catatan tinjauan ${document.documentType} ${document.residentName}`}
+          style={{ flex: '1 1 200px', minWidth: 0, padding: '8px', border: '1px solid #d1ded7', borderRadius: '7px' }}
+        />
+        <Button type="button" className="button-small" onClick={() => void review('VERIFIED')} disabled={busy}>
+          <Check size={14} /> Setujui
+        </Button>
+        <Button type="button" className="button-small" variant="danger" onClick={() => void review('REJECTED')} disabled={busy}>
+          Perlu perbaikan
+        </Button>
+      </div>
+      <dialog className="rbac-modal" ref={previewDialog} aria-label={`Pratinjau dokumen ${document.documentType}`}>
+        <div className="rbac-modal-head">
+          <div>
+            <h2>{document.residentName} · {document.documentType}</h2>
+            <p>Dokumen privat untuk verifikasi</p>
+          </div>
+          <button
+            className="rbac-modal-close"
+            type="button"
+            aria-label="Tutup pratinjau dokumen"
+            onClick={() => {
+              previewDialog.current?.close()
+              setPreviewUrl(null)
+            }}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {previewUrl && (
+          <img
+            src={previewUrl}
+            alt={`${document.documentType} ${document.residentName}`}
+            style={{ display: 'block', maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain', margin: '0 auto', borderRadius: '8px' }}
+          />
+        )}
+      </dialog>
+    </article>
   )
 }
 
@@ -3353,6 +3504,145 @@ function getTodayRondaDayKey(): RondaDayKey {
     case 0: return 'MINGGU'
     default: return 'SENIN'
   }
+}
+
+export function ResidentDocumentsPanel({ profile }: { profile: WargaProfile }) {
+  const documentsResource = useResource<ResidentDocument[]>('/api/warga/documents')
+  const previewDialog = useRef<HTMLDialogElement>(null)
+  const [uploadingType, setUploadingType] = useState<ResidentDocumentType | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [previewTitle, setPreviewTitle] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
+
+  async function handleUpload(documentType: ResidentDocumentType, event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+
+    setUploadingType(documentType)
+    setError(null)
+    setSuccess(null)
+    try {
+      await uploadResidentDocument(file, documentType)
+      setSuccess(`${documentType} berhasil diunggah dan menunggu pemeriksaan Sekretaris.`)
+      await documentsResource.reload()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : `Gagal mengunggah ${documentType}.`)
+    } finally {
+      setUploadingType(null)
+    }
+  }
+
+  async function openPreview(document: ResidentDocument) {
+    setError(null)
+    try {
+      setPreviewUrl(await getResidentDocumentSignedUrl(document.objectPath))
+      setPreviewTitle(document.documentType === 'KTP' ? 'Dokumen KTP' : 'Dokumen Kartu Keluarga')
+      previewDialog.current?.showModal()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Dokumen tidak dapat dibuka.')
+    }
+  }
+
+  const documents = documentsResource.data ?? []
+  const documentTypes: ResidentDocumentType[] = ['KTP', 'KK']
+
+  return (
+    <Card>
+      <SectionTitle
+        title="Unggah dokumen KTP & KK"
+        description="Unggah dokumen milik Anda sendiri. Berkas hanya dapat dilihat oleh akun Anda dan petugas Sekretaris/Admin yang berwenang."
+      />
+      {documentsResource.error && <Notice>{documentsResource.error}</Notice>}
+      {error && <Notice>{error}</Notice>}
+      {success && <Notice variant="success">{success}</Notice>}
+      <Notice variant="info">Format JPG, PNG, atau WebP akan dikompresi menjadi WebP, maksimal 300 KB per dokumen.</Notice>
+      <div className="warga-doc-grid">
+        {documentTypes.map((documentType) => {
+          const document = documents.find((item) => item.documentType === documentType)
+          const legacyVerified = documentType === 'KTP'
+            ? Boolean(profile.ktpVerified)
+            : Boolean(profile.kkVerified)
+          const status = document?.status
+          const statusLabel = status === 'VERIFIED'
+            ? 'Terverifikasi Sekretaris'
+            : status === 'REJECTED'
+              ? 'Perlu diperbaiki'
+              : status === 'PENDING'
+                ? 'Menunggu pemeriksaan'
+                : legacyVerified
+                  ? 'Pernah diverifikasi secara manual'
+                  : 'Belum diunggah'
+          const statusColor = status === 'VERIFIED' || (!status && legacyVerified) ? '#15803d' : status === 'REJECTED' ? '#b91c1c' : '#b45309'
+
+          return (
+            <div className="warga-doc-item" key={documentType}>
+              <span className="warga-doc-icon">
+                {status === 'VERIFIED' || (!status && legacyVerified) ? <FileCheck2 size={20} /> : <FileText size={20} />}
+              </span>
+              <div className="warga-doc-info" style={{ minWidth: 0 }}>
+                <strong>{documentType === 'KTP' ? 'KTP (Kartu Tanda Penduduk)' : 'Kartu Keluarga (KK)'}</strong>
+                <span style={{ color: statusColor }}>{statusLabel}</span>
+                {document?.reviewNote && <small>{document.reviewNote}</small>}
+                {document && <small>Diunggah {formatDate(document.uploadedAt)}</small>}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                  <label className="button button-secondary button-small" style={{ cursor: 'pointer' }}>
+                    <Upload size={14} /> {document ? 'Ganti berkas' : 'Pilih berkas'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      aria-label={`Unggah dokumen ${documentType}`}
+                      disabled={uploadingType !== null}
+                      onChange={(event) => void handleUpload(documentType, event)}
+                      style={{ display: 'none' }}
+                    />
+                  </label>
+                  {document && (
+                    <Button type="button" className="button-small" variant="ghost" onClick={() => void openPreview(document)}>
+                      <Eye size={14} /> Lihat berkas
+                    </Button>
+                  )}
+                  {uploadingType === documentType && <small>Memproses unggahan...</small>}
+                </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      {profile.residentType === 'TENANT' && (
+        <p style={{ fontSize: '12px', color: '#687e72', margin: '12px 0 0' }}>
+          Dokumen ini hanya untuk akun penyewa Anda; dokumen pemilik rumah tidak dapat dilihat dari akun ini.
+        </p>
+      )}
+      <dialog className="rbac-modal" ref={previewDialog} aria-labelledby="resident-document-preview-title">
+        <div className="rbac-modal-head">
+          <div>
+            <h2 id="resident-document-preview-title">{previewTitle}</h2>
+            <p>Dokumen privat Anda</p>
+          </div>
+          <button
+            className="rbac-modal-close"
+            type="button"
+            aria-label="Tutup pratinjau dokumen"
+            onClick={() => {
+              previewDialog.current?.close()
+              setPreviewUrl(null)
+            }}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {previewUrl && (
+          <img
+            src={previewUrl}
+            alt={previewTitle}
+            style={{ display: 'block', maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain', margin: '0 auto', borderRadius: '8px' }}
+          />
+        )}
+      </dialog>
+    </Card>
+  )
 }
 
 export function WargaRondaInfoCard() {
