@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { Eye, EyeOff, Plus, UserPlus, X } from 'lucide-react'
 import { Button, Card, EmptyState, LoadingState, Notice, SectionTitle } from '../../components/UI'
 import { useAuth } from '../../auth/AuthContext'
-import { getSupabase, getSupabaseSchema } from '../../lib/supabase'
+import { getSupabase } from '../../lib/supabase'
 
 type PermissionAction = 'can_view' | 'can_create' | 'can_update' | 'can_delete'
 
@@ -117,12 +117,8 @@ async function invokeAdminUserManagement(body: Record<string, unknown>) {
     }
   }
 
-  const payloadBody = {
-    ...body,
-    schema: getSupabaseSchema(),
-  }
   const { error } = await supabase.functions.invoke('admin-user-management', {
-    body: payloadBody,
+    body,
   })
   if (!error) return
 

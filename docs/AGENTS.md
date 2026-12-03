@@ -86,6 +86,8 @@ VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
 ```
 
+Frontend selalu memakai schema `public`, baik untuk Supabase lokal maupun hosted. Jangan menambahkan atau menggunakan `VITE_SUPABASE_SCHEMA`.
+
 ---
 
 ## 4. Arsitektur & Pola Kode

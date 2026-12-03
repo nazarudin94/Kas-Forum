@@ -1,4 +1,4 @@
-import { getSupabase, getSupabaseSchema } from './supabase'
+import { getSupabase } from './supabase'
 
 type Row = Record<string, any>
 
@@ -201,7 +201,6 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       body: {
         ...(method === 'GET' ? { action: 'list' } : body),
         houseId: Number(tenantAccountsMatch[1]),
-        schema: getSupabaseSchema(),
       },
     })
     if (error) {
@@ -250,7 +249,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (path === '/api/public/claim-house' && method === 'POST') {
     const payload = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
     // 1. Coba eksekusi melalui PostgreSQL RPC claim_warga_account terlebih dahulu
-    // Ini menjamin query langsung dieksekusi di schema aktif (dev saat local, public saat production)
+    // RPC selalu dieksekusi pada schema public.
     const { data: rpcData, error: rpcError } = await supabase.rpc('claim_warga_account', {
       requested_house_id: Number(payload.houseId),
       requested_claim_code: String(payload.claimCode ?? '').trim().toUpperCase(),
@@ -271,13 +270,9 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     }
 
     // 2. Jika RPC belum ada di database, gunakan fallback Edge Function claim-warga-account
-    if (rpcError && (rpcError.code === 'PGRST202' || rpcError.message?.includes('not found') || rpcError.message?.includes('function dev.claim_warga_account') || rpcError.message?.includes('function public.claim_warga_account'))) {
-      const payloadBody = {
-        ...payload,
-        schema: getSupabaseSchema(),
-      }
+    if (rpcError && (rpcError.code === 'PGRST202' || rpcError.message?.includes('not found') || rpcError.message?.includes('function public.claim_warga_account'))) {
       const { data, error } = await supabase.functions.invoke('claim-warga-account', {
-        body: payloadBody,
+        body: payload,
       })
       if (error) {
         let message = error.message
@@ -536,9 +531,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     const resetBody = resetUserMatch
       ? { userId: resetUserMatch[1] }
       : { wargaId: Number(resetWargaMatch![1]) }
-    const { data, error } = await supabase.functions.invoke('reset-warga-password', {
-      body: { ...resetBody, schema: getSupabaseSchema() },
-    })
+    const { data, error } = await supabase.functions.invoke('reset-warga-password', { body: resetBody })
     if (error) {
       let message = error.message
       if ('context' in error && error.context instanceof Response) {
