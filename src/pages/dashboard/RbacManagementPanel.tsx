@@ -350,6 +350,7 @@ export function RbacManagementPanel({ section }: { section: 'users' | 'role-menu
                     const permission = draft[role.id]?.[menu.id]
                     const adminManagementMenu = menu.menu_key === 'rbac' || menu.menu_key === 'role_menu'
                     const exportFeatureMenu = menu.menu_key === 'export'
+                    const passwordResetMenu = menu.menu_key === 'user_password_reset'
                     const protectAdmin = role.role_key === 'ADMIN' && adminManagementMenu
                     const adminOtherMenu = role.role_key === 'ADMIN' && !adminManagementMenu
                     const adminOnlyMenu = role.role_key !== 'ADMIN' && adminManagementMenu
@@ -361,7 +362,9 @@ export function RbacManagementPanel({ section }: { section: 'users' | 'role-menu
                           <small>
                             {exportFeatureMenu
                               ? 'export · Centang "Lihat" untuk mengaktifkan tombol Unduh PDF & CSV'
-                              : `${menu.menu_key} · ${menu.path}`}
+                              : passwordResetMenu
+                                ? 'Aksi di Rekap rumah dan Akun penyewa · aktifkan "Lihat" dan "Buat"'
+                                : `${menu.menu_key} · ${menu.path}`}
                           </small>
                         </td>
                         {(['can_view', 'can_create', 'can_update', 'can_delete'] as const).map((action) => (

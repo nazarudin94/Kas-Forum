@@ -304,6 +304,7 @@ export function LoginPage() {
                   </span>
                 </label>
                 <div className="login-forgot-row">
+                  <span>Tidak bisa masuk?</span>
                   <button
                     className="login-forgot-link"
                     type="button"
@@ -311,15 +312,15 @@ export function LoginPage() {
                     aria-controls="login-recovery-help"
                     onClick={() => setShowRecoveryHelp((visible) => !visible)}
                   >
-                    {showRecoveryHelp ? 'Tutup panduan' : 'Lupa password?'}
+                    {showRecoveryHelp ? 'Tutup panduan' : 'Lupa password? Lihat cara reset'}
                   </button>
                 </div>
                 {showRecoveryHelp && (
                   <div className="login-recovery-help" id="login-recovery-help" role="status">
                     <strong>Reset password secara manual</strong>
                     <p>
-                      Hubungi Bendahara atau Admin. Sampaikan nama dan kode rumah/username agar akun dapat
-                      diverifikasi dan dibantu reset. Jangan berikan password lama, kode klaim,
+                      Hubungi Sekretaris atau pengurus yang diberi akses reset password. Sampaikan nama
+                      dan kode rumah/username agar akun dapat diverifikasi. Jangan berikan password lama, kode klaim,
                       atau foto KTP/KK melalui chat.
                     </p>
                   </div>
@@ -363,7 +364,7 @@ export function LoginPage() {
               <LoadingState label="Memuat daftar rumah..." />
             ) : unactivatedHouses.length === 0 ? (
               <Notice variant="info">
-                Belum ada rumah yang menunggu aktivasi baru. Semua rumah yang terdaftar telah aktif atau belum diterbitkan kode klaim oleh pengurus.
+                Tab ini hanya menampilkan rumah yang belum memiliki akun aktif dan sudah memiliki kode klaim. Jika akun Anda sudah aktif tetapi lupa password, kembali ke tab Masuk dan pilih “Lupa password? Lihat cara reset” tepat di bawah kolom Password.
               </Notice>
             ) : (
               <form className="form-stack" onSubmit={handleClaimSubmit}>

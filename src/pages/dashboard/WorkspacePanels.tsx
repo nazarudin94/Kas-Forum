@@ -2033,6 +2033,9 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
   const canManageTenants = !compact
     && Boolean(permission?.canUpdate)
     && (user?.role === 'SEKRETARIS' || user?.role === 'ADMIN')
+  const canResetWargaPasswords = Boolean(
+    user?.menus.find((menu) => menu.key === 'user_password_reset')?.canCreate,
+  )
   const canExport = !compact && canExportDocuments(user)
 
   function openHouseForm(house: HouseArrears | null = null) {
@@ -2068,7 +2071,7 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
 
   async function regenerateClaimCode(house: HouseArrears) {
     const confirmMsg = house.hasAccount
-      ? `Buat kode klaim baru untuk ${house.houseCode}? Warga dapat memakai kode ini untuk mereset password sendiri.`
+      ? `Buat kode klaim baru untuk ${house.houseCode}? Untuk mereset password akun aktif, gunakan tombol Reset password.`
       : `Buat ulang kode klaim untuk rumah ${house.houseCode}?`
     if (!window.confirm(confirmMsg)) return
 
@@ -2084,6 +2087,31 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
       await resource.reload()
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'Gagal membuat kode klaim baru.')
+    } finally {
+      setUpdatingHouseId(null)
+    }
+  }
+
+  async function resetOwnerPassword(house: HouseArrears) {
+    if (!house.wargaId) {
+      setActionError(`Data warga untuk rumah ${house.houseCode} tidak ditemukan.`)
+      return
+    }
+    if (!window.confirm(`Reset password akun warga pemilik rumah ${house.houseCode}? Password sementara harus disampaikan secara pribadi.`)) {
+      return
+    }
+
+    setUpdatingHouseId(house.houseId)
+    setActionError(null)
+    setActionSuccess(null)
+    try {
+      const result = await api<{ temporaryPassword: string }>(
+        `/api/sekretaris/warga/${house.wargaId}/reset-password`,
+        { method: 'POST' },
+      )
+      setActionSuccess(`Password akun warga ${house.houseCode} berhasil direset. Password sementara: ${result.temporaryPassword}. Sampaikan secara pribadi dan minta warga menggantinya saat masuk.`)
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : `Password warga ${house.houseCode} gagal direset.`)
     } finally {
       setUpdatingHouseId(null)
     }
@@ -2396,8 +2424,21 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
               <strong className={BigInt(row.outstandingAmount) > 0n ? 'amount-warn' : 'amount-ok'}>
                 {formatCurrency(row.outstandingAmount)}
               </strong>
-              {(canUpdate || canDelete) && (
+              {(canUpdate || canDelete || canResetWargaPasswords) && (
                 <div className="arrears-actions">
+                  {canResetWargaPasswords && row.hasAccount && row.isActive && row.wargaId && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="button-small"
+                      onClick={() => void resetOwnerPassword(row)}
+                      aria-label={`Reset password akun warga ${row.houseCode}`}
+                      disabled={updatingHouseId !== null}
+                      title="Atur password sementara untuk akun warga pemilik"
+                    >
+                      <KeyRound size={14} /> Reset password
+                    </Button>
+                  )}
                   {canUpdate && row.isActive && (
                     <Button
                       type="button"
@@ -2628,6 +2669,7 @@ function TenantAccountsDialog({
   house: HouseArrears
   onClose: () => void
 }) {
+  const { user } = useAuth()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [tenants, setTenants] = useState<TenantAccount[]>([])
   const [loading, setLoading] = useState(true)
@@ -2638,6 +2680,9 @@ function TenantAccountsDialog({
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+  const canResetWargaPasswords = Boolean(
+    user?.menus.find((menu) => menu.key === 'user_password_reset')?.canCreate,
+  )
   const path = `/api/sekretaris/houses/${house.houseId}/tenants`
 
   async function reloadTenants() {
@@ -2724,6 +2769,26 @@ function TenantAccountsDialog({
     }
   }
 
+  async function resetTenantPassword(tenant: TenantAccount) {
+    if (!window.confirm(`Reset password akun penyewa ${tenant.fullName}? Password sementara harus disampaikan secara pribadi.`)) {
+      return
+    }
+    setUpdatingTenantId(tenant.id)
+    setError(null)
+    setSuccess(null)
+    try {
+      const result = await api<{ temporaryPassword: string }>(
+        `/api/sekretaris/users/${tenant.id}/reset-password`,
+        { method: 'POST' },
+      )
+      setSuccess(`Password akun ${tenant.username} berhasil direset. Password sementara: ${result.temporaryPassword}. Sampaikan secara pribadi dan minta warga menggantinya saat masuk.`)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : `Password akun ${tenant.username} gagal direset.`)
+    } finally {
+      setUpdatingTenantId(null)
+    }
+  }
+
   return (
     <dialog
       className="rbac-modal"
@@ -2774,6 +2839,17 @@ function TenantAccountsDialog({
                 >
                   <Power size={14} /> {tenant.isActive ? 'Nonaktifkan' : 'Aktifkan'}
                 </Button>
+                {canResetWargaPasswords && tenant.isActive && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="button-small"
+                    disabled={updatingTenantId !== null}
+                    onClick={() => void resetTenantPassword(tenant)}
+                  >
+                    <KeyRound size={14} /> Reset password
+                  </Button>
+                )}
               </div>
             ))}
           </div>

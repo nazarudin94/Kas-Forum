@@ -511,23 +511,36 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     return { message: 'Pembayaran tunai berhasil dicatat.' } as T
   }
 
-  const resetMatch = path.match(/^\/api\/bendahara\/users\/([^/]+)\/reset-password$/)
-  if (resetMatch && method === 'POST') {
-    const targetUserId = resetMatch[1]
-    const { error: rpcError } = await supabase.rpc('admin_reset_warga_password', {
-      requested_user_id: targetUserId,
+  const resetUserMatch = path.match(/^\/api\/(?:sekretaris|bendahara)\/users\/([^/]+)\/reset-password$/)
+  const resetWargaMatch = path.match(/^\/api\/sekretaris\/warga\/(\d+)\/reset-password$/)
+  if ((resetUserMatch || resetWargaMatch) && method === 'POST') {
+    const resetBody = resetUserMatch
+      ? { userId: resetUserMatch[1] }
+      : { wargaId: Number(resetWargaMatch![1]) }
+    const { data, error } = await supabase.functions.invoke('reset-warga-password', {
+      body: { ...resetBody, schema: getSupabaseSchema() },
     })
-    if (!rpcError) {
-      return { message: 'Password warga berhasil direset.' } as T
+    if (error) {
+      let message = error.message
+      if ('context' in error && error.context instanceof Response) {
+        try {
+          const errorPayload: unknown = await error.context.clone().json()
+          if (
+            typeof errorPayload === 'object'
+            && errorPayload !== null
+            && 'message' in errorPayload
+            && typeof errorPayload.message === 'string'
+          ) {
+            message = errorPayload.message
+          }
+        } catch {
+          message = error.message
+        }
+      }
+      throw new Error(message || 'Password warga gagal direset.')
     }
-
-    unwrap(await supabase.functions.invoke('reset-warga-password', {
-      body: {
-        userId: targetUserId,
-        schema: getSupabaseSchema(),
-      },
-    }))
-    return { message: 'Password warga berhasil direset.' } as T
+    if (!data) throw new Error('Supabase tidak mengembalikan hasil reset password.')
+    return data as T
   }
 
   if (path === '/api/ketua/houses/arrears' && method === 'GET') {

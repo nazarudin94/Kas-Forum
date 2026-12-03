@@ -531,8 +531,15 @@
 
 .login-forgot-row {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
   margin-top: -8px;
+}
+
+.login-forgot-row span {
+  color: #687e72;
+  font-size: 12px;
 }
 
 .login-forgot-link {
