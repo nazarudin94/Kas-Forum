@@ -1,4 +1,4 @@
-import { getSupabase, getSupabaseSchema } from './supabase'
+import { getSupabase } from './supabase'
 import type { ResidentDocumentType } from '../types'
 
 const RESIDENT_DOCUMENT_MAX_BYTES = 300 * 1024
@@ -134,8 +134,7 @@ export async function uploadResidentDocument(file: File, documentType: ResidentD
     throw new Error('Sesi login telah berakhir. Silakan login kembali.')
   }
 
-  const schema = getSupabaseSchema()
-  const objectPath = `${schema}/${authData.user.id}/${documentType}.webp`
+  const objectPath = `public/${authData.user.id}/${documentType}.webp`
   const { error: saveError } = await supabase.rpc('save_resident_document', {
     requested_document_type: documentType,
     requested_object_path: objectPath,
