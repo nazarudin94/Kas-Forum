@@ -1,0 +1,17 @@
+project_id = "kaskita"
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[functions.reset-warga-password]
+verify_jwt = true
+
+[functions.admin-user-management]
+verify_jwt = true
+
+[functions.claim-warga-account]
+verify_jwt = false
+
+[functions.resident-document-cleanup]
+verify_jwt = false
