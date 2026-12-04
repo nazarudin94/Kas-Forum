@@ -68,6 +68,25 @@ function userEmail(username: string) {
   return `${username.toLowerCase()}@auth.kaskita.invalid`
 }
 
+async function ensureAuthUserTokensNormalized(
+  adminClient: ReturnType<typeof createClient>,
+  userId: string,
+) {
+  const { error: normalizeError } = await adminClient.schema('public').rpc('normalize_auth_user_tokens', {
+    requested_user_id: userId,
+  })
+  if (normalizeError) throw normalizeError
+
+  const { data: normalized, error: verifyError } = await adminClient.schema('public').rpc(
+    'auth_user_tokens_are_normalized',
+    { requested_user_id: userId },
+  )
+  if (verifyError) throw verifyError
+  if (normalized !== true) {
+    throw new Error('Supabase Auth masih memiliki kolom token yang NULL setelah normalisasi.')
+  }
+}
+
 async function validateRoleAndWarga(
   adminClient: ReturnType<typeof createClient>,
   roleId: number,
@@ -207,16 +226,15 @@ Deno.serve(async (request) => {
       if (authError) throw authError
       if (!authResult.user) throw new Error('Supabase Auth tidak mengembalikan akun yang dibuat.')
 
-      const { error: tokenError } = await adminClient.schema('public').rpc('normalize_auth_user_tokens', {
-        requested_user_id: authResult.user.id,
-      })
-      if (tokenError) {
+      try {
+        await ensureAuthUserTokensNormalized(adminClient, authResult.user.id)
+      } catch (reason) {
         const { error: cleanupError } = await adminClient.auth.admin.deleteUser(authResult.user.id)
         if (cleanupError) {
-          console.error('Cleanup Auth setelah normalisasi token gagal:', cleanupError)
-          throw new Error(`Kolom Auth gagal dinormalisasi dan akun Auth perlu diperiksa secara manual: ${tokenError.message}`)
+          console.error('Cleanup Auth setelah verifikasi token gagal:', cleanupError)
+          throw new Error('Akun Auth gagal dinormalisasi dan perlu diperiksa secara manual.')
         }
-        throw tokenError
+        throw reason
       }
 
       const { error: insertError } = await adminClient.from('users').insert({
@@ -235,6 +253,17 @@ Deno.serve(async (request) => {
           throw new Error(`Profil gagal dibuat dan akun Auth perlu diperiksa secara manual: ${insertError.message}`)
         }
         throw insertError
+      }
+
+      try {
+        await ensureAuthUserTokensNormalized(adminClient, authResult.user.id)
+      } catch (reason) {
+        const { error: cleanupError } = await adminClient.auth.admin.deleteUser(authResult.user.id)
+        if (cleanupError) {
+          console.error('Cleanup Auth setelah verifikasi token akhir gagal:', cleanupError)
+          throw new Error('Akun Auth gagal dinormalisasi setelah profil dibuat dan perlu diperiksa manual.')
+        }
+        throw reason
       }
 
       return jsonResponse(request, { message: 'Pengguna berhasil dibuat.' })
@@ -392,14 +421,15 @@ Deno.serve(async (request) => {
         }
       }
 
-      const [submittedPayments, verifiedPayments, createdExpenses, createdFunds, reviewedDocuments] = await Promise.all([
+      const [submittedPayments, verifiedPayments, receivedPayments, createdExpenses, createdFunds, reviewedDocuments] = await Promise.all([
         adminClient.from('payments').select('id').eq('submitted_by', target.id).limit(1),
         adminClient.from('payments').select('id').eq('verified_by', target.id).limit(1),
+        adminClient.from('payments').select('id').eq('treasury_received_by', target.id).limit(1),
         adminClient.from('expenses').select('id').eq('created_by', target.id).limit(1),
         adminClient.from('finance_funds').select('id').eq('created_by', target.id).limit(1),
         adminClient.from('resident_documents').select('id').eq('reviewed_by', target.id).limit(1),
       ])
-      const historyResults = [submittedPayments, verifiedPayments, createdExpenses, createdFunds, reviewedDocuments]
+      const historyResults = [submittedPayments, verifiedPayments, receivedPayments, createdExpenses, createdFunds, reviewedDocuments]
       const historyError = historyResults.find((result) => result.error)?.error
       if (historyError) throw historyError
       if (historyResults.some((result) => result.data?.length)) {
@@ -419,12 +449,17 @@ Deno.serve(async (request) => {
       if (authDeleteError) throw authDeleteError
 
       if (residentDocuments.length) {
-        const { error: storageError } = await adminClient.storage
-          .from('resident-documents')
-          .remove(residentDocuments.map((document) => document.object_path))
-        if (storageError) {
-          console.error('Pembersihan berkas digital setelah penghapusan akun gagal:', storageError)
-          throw new Error('Akun sudah dihapus, tetapi berkas digital gagal dibersihkan. Minta administrator memeriksa bucket resident-documents.')
+        const objectPaths = residentDocuments
+          .map((document) => document.object_path)
+          .filter((objectPath): objectPath is string => typeof objectPath === 'string')
+        if (objectPaths.length) {
+          const { error: storageError } = await adminClient.storage
+            .from('resident-documents')
+            .remove(objectPaths)
+          if (storageError) {
+            console.error('Pembersihan berkas digital setelah penghapusan akun gagal:', storageError)
+            throw new Error('Akun sudah dihapus, tetapi berkas digital gagal dibersihkan. Minta administrator memeriksa bucket resident-documents.')
+          }
         }
 
         const { error: metadataError } = await adminClient

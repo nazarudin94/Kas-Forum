@@ -64,10 +64,15 @@ Deno.serve(async (request) => {
         if (queryError) throw queryError
         if (!expired?.length) break
 
-        const { error: storageError } = await adminClient.storage
-          .from('resident-documents')
-          .remove(expired.map((document) => document.object_path))
-        if (storageError) throw storageError
+        const objectPaths = expired
+          .map((document) => document.object_path)
+          .filter((objectPath): objectPath is string => typeof objectPath === 'string')
+        if (objectPaths.length) {
+          const { error: storageError } = await adminClient.storage
+            .from('resident-documents')
+            .remove(objectPaths)
+          if (storageError) throw storageError
+        }
 
         const { error: deleteError } = await schemaClient
           .from('resident_documents')

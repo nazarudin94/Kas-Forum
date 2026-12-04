@@ -35,7 +35,15 @@ Vercel hanya membangun FE dari Root Directory `FE`, jadi proses ini memang bukan
 
 Jika `supabase db push` menampilkan `Target: local stack`, tambahkan `--remote` agar CLI memilih project hosted yang sudah ditautkan. Jika project hosted belum ditautkan, jalankan `supabase login` dan `supabase link --project-ref PROJECT_REF_ANDA` terlebih dahulu. Untuk push ke hosted, jangan jalankan `supabase start`.
 
-Migration `20261202000100_normalize_auth_user_tokens.sql` memperbaiki record Auth yang sudah ada. Migration `20261202000200_restore_auth_user_token_defaults.sql` memperbaiki record yang sudah ada dan menyediakan RPC internal agar Edge Function menormalisasi token setelah membuat atau memperbarui akun Auth. Ini menangani error GoTrue `Database error querying schema` saat login tanpa mengubah ownership tabel Auth. Terapkan migration tertunda ke project hosted dengan `supabase db push --remote`, lalu deploy ulang Edge Function `admin-user-management` dan `claim-warga-account`; tidak perlu membuat ulang akun. Jika error tetap muncul sesudah migration dan fungsi berhasil diterapkan, periksa log Supabase Auth.
+Migration `20261202000100_normalize_auth_user_tokens.sql` dan `20261202000200_restore_auth_user_token_defaults.sql` memperbaiki record Auth yang sudah ada dan menyediakan RPC normalisasi untuk Edge Function. Jalur Admin memverifikasi token Auth setelah normalisasi sebelum dan sesudah profil dibuat; jika masih `NULL`, pembuatan akun dibatalkan alih-alih menyimpan akun yang gagal login. Migration `20261204000400_verify_auth_user_token_normalization.sql` dan `20261204000500_reload_auth_token_verifier_schema.sql` menyiapkan RPC pemeriksaan tersebut. Restart `supabase functions serve` lokal atau deploy ulang Edge Function `admin-user-management` setelah menerapkan migration. Akun yang dibuat manual melalui Supabase Studio tidak melewati Edge Function; setelah membuatnya, jalankan `public.normalize_auth_user_tokens('<AUTH_USER_UUID>'::uuid)` sebelum login. Jangan mengubah ownership tabel Auth.
+
+## Privasi nomor HP warga
+
+Nomor HP warga disimpan terenkripsi. Di dashboard/profil warga, nomor sendiri pun hanya ditampilkan tersamar, misalnya `081****1928`; nomor lengkap tidak dikirim oleh RPC profil untuk akun WARGA. Sekretaris dan Admin tetap dapat melihat nomor lengkap melalui tampilan pengelolaan yang berizin. Migration `20261204000100_mask_warga_phone_for_non_staff.sql` membatasi akses helper nomor, `20261204000200_format_masked_warga_phone.sql` memperbarui format nomor tersamar yang tersimpan, dan `20261204000300_mask_own_warga_profile_phone.sql` menyamarkan nomor profil sendiri untuk akun WARGA.
+
+## Serah terima pemasukan bendahara
+
+Migration `20261204000600_track_treasury_receipts.sql` memisahkan status pembayaran yang sudah diverifikasi dari uang yang sudah diterima Bendahara utama. Pemasukan yang diverifikasi role selain `BENDAHARA` tidak masuk total pemasukan/saldo resmi sampai Bendahara utama mengonfirmasi penerimaan pada tab **Pemasukan**. Persetujuan oleh role `BENDAHARA` dan pemasukan yang dicatat langsung oleh Bendahara utama tetap dihitung otomatis. Riwayat yang sebelumnya disetujui role `BENDAHARA` ditandai sudah diterima; yang disetujui role lain masuk daftar menunggu serah terima.
 
 ## Upload dokumen KTP/KK warga
 
@@ -100,6 +108,8 @@ Migration membuat tabel profil pengguna `public.users` yang terpisah dari data w
 ## Membuat akun
 
 Seed menyiapkan role, menu, dan permission, termasuk `ADMIN`. Seed tidak membuat rumah/warga, akun Auth, atau password default.
+
+Untuk pembuatan akun dari aplikasi, gunakan **Manajemen RBAC**. Aksi ini harus melalui Edge Function `admin-user-management` agar token Auth dinormalisasi dan diverifikasi sebelum profil disimpan. RPC lama `public.admin_create_user` dinonaktifkan untuk client; jangan panggil RPC tersebut langsung.
 
 1. Buat akun melalui Supabase Auth Dashboard dengan email alias yang memakai pola `<username-lowercase>@auth.kaskita.invalid`, misalnya `admin@auth.kaskita.invalid`. Nonaktifkan konfirmasi email untuk penggunaan alias ini.
 2. Salin UUID akun Auth. Sebelum membuat profil, normalisasi field token Auth yang mungkin bernilai `NULL`:

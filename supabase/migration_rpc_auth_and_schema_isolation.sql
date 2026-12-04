@@ -1016,7 +1016,7 @@ end;
 $$;
 
 grant execute on function dev.admin_create_user to authenticated, service_role;
-grant execute on function public.admin_create_user to authenticated, service_role;
+grant execute on function public.admin_create_user to service_role;
 
 -- =========================================================================
 -- 5. admin_update_user (dev & public)

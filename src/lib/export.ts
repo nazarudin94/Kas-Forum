@@ -479,7 +479,7 @@ export function exportFinancialReportCsv(summary: FinanceSummary, expenses: Expe
     [],
     ['RINGKASAN SALDO'],
     ['Saldo Kas Saat Ini', formatCurrency(summary.currentBalance)],
-    ['Total Pemasukan Disetujui', formatCurrency(summary.totalIncome)],
+    ['Pemasukan Diterima Bendahara Utama', formatCurrency(summary.totalIncome)],
     ['Total Pengeluaran Disetujui', formatCurrency(summary.totalExpense)],
     [],
     ['RINCIAN POS KEUANGAN'],
@@ -523,7 +523,7 @@ export function exportFinancialReportPrint(summary: FinanceSummary, expenses: Ex
         <strong style="color: #1f604b;">${formatCurrency(summary.currentBalance)}</strong>
       </div>
       <div class="summary-box">
-        <span>Total Pemasukan</span>
+        <span>Pemasukan Diterima Bendahara Utama</span>
         <strong style="color: #19523c;">${formatCurrency(summary.totalIncome)}</strong>
       </div>
       <div class="summary-box">

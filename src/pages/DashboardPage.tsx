@@ -154,18 +154,18 @@ function initialDashboardTab(user: User | null): DashboardTab {
 
 function SummaryCards({ summary }: { summary: FinanceSummary }) {
   const cards = [
-    { label: 'Saldo kas saat ini', value: summary.currentBalance, tone: 'stat-dark', icon: Banknote },
-    { label: 'Total pemasukan', value: summary.totalIncome, tone: 'stat-green', icon: ArrowUpRight },
-    { label: 'Total pengeluaran', value: summary.totalExpense, tone: 'stat-light', icon: ReceiptText },
+    { label: 'Saldo kas saat ini', value: summary.currentBalance, description: 'Pemasukan diterima − pengeluaran disetujui', tone: 'stat-dark', icon: Banknote },
+    { label: 'Total pemasukan', value: summary.totalIncome, description: 'Uang yang sudah diterima Bendahara utama', tone: 'stat-green', icon: ArrowUpRight },
+    { label: 'Total pengeluaran', value: summary.totalExpense, description: 'Transaksi berstatus disetujui', tone: 'stat-light', icon: ReceiptText },
   ]
 
   return (
     <div className="stats-grid">
-      {cards.map(({ label, value, tone, icon: Icon }) => (
+      {cards.map(({ label, value, description, tone, icon: Icon }) => (
         <Card className={`stat-card ${tone}`} key={label}>
           <div className="stat-label"><span>{label}</span><Icon size={17} /></div>
           <strong>{formatCurrency(value)}</strong>
-          <small>{label === 'Saldo kas saat ini' ? 'Pemasukan disetujui − pengeluaran disetujui' : 'Transaksi berstatus disetujui'}</small>
+          <small>{description}</small>
         </Card>
       ))}
     </div>
