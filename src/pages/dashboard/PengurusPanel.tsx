@@ -1,89 +1,106 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { MapPin, Pencil, Phone, Plus, Search, Trash2, UsersRound, X } from 'lucide-react'
-import { useAuth } from '../../auth/AuthContext'
-import { Button, Card, LoadingState, Notice, SectionTitle } from '../../components/UI'
-import { api, jsonBody } from '../../lib/api'
-import { useResource } from '../../hooks/useResource'
-import type { PengurusMember } from '../../types'
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  MapPin,
+  Pencil,
+  Phone,
+  Plus,
+  Search,
+  Trash2,
+  UsersRound,
+  X,
+} from "lucide-react";
+import { useAuth } from "../../auth/AuthContext";
+import {
+  Button,
+  Card,
+  LoadingState,
+  Notice,
+  SectionTitle,
+} from "../../components/UI";
+import { api, jsonBody } from "../../lib/api";
+import { useResource } from "../../hooks/useResource";
+import type { PengurusMember } from "../../types";
 
-const EMPTY_MEMBERS: PengurusMember[] = []
+const EMPTY_MEMBERS: PengurusMember[] = [];
 
 function initials(fullName: string) {
   return fullName
     .trim()
     .split(/\s+/)
     .slice(0, 2)
-    .map((part) => part[0] ?? '')
-    .join('')
-    .toUpperCase()
+    .map((part) => part[0] ?? "")
+    .join("")
+    .toUpperCase();
 }
 
 export function PengurusPanel() {
-  const { user } = useAuth()
-  const permission = user?.menus.find((menu) => menu.key === 'pengurus')
-  const canCreate = Boolean(permission?.canCreate)
-  const canUpdate = Boolean(permission?.canUpdate)
-  const canDelete = Boolean(permission?.canDelete)
-  const resource = useResource<PengurusMember[]>('/api/pengurus/members')
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  const [editingMember, setEditingMember] = useState<PengurusMember | null>(null)
-  const [position, setPosition] = useState('')
-  const [fullName, setFullName] = useState('')
-  const [blockCode, setBlockCode] = useState('')
-  const [houseNumber, setHouseNumber] = useState('')
-  const [phone, setPhone] = useState('')
-  const [search, setSearch] = useState('')
-  const [formError, setFormError] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [deletingId, setDeletingId] = useState<number | null>(null)
-  const members = resource.data ?? EMPTY_MEMBERS
+  const { user } = useAuth();
+  const permission = user?.menus.find((menu) => menu.key === "pengurus");
+  const canCreate = Boolean(permission?.canCreate);
+  const canUpdate = Boolean(permission?.canUpdate);
+  const canDelete = Boolean(permission?.canDelete);
+  const resource = useResource<PengurusMember[]>("/api/pengurus/members");
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [editingMember, setEditingMember] = useState<PengurusMember | null>(
+    null,
+  );
+  const [position, setPosition] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [blockCode, setBlockCode] = useState("");
+  const [houseNumber, setHouseNumber] = useState("");
+  const [phone, setPhone] = useState("");
+  const [search, setSearch] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const members = resource.data ?? EMPTY_MEMBERS;
 
   const filteredMembers = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase('id')
-    if (!query) return members
-    return members.filter((member) => (
+    const query = search.trim().toLocaleLowerCase("id");
+    if (!query) return members;
+    return members.filter((member) =>
       `${member.position} ${member.fullName} ${member.blockCode} ${member.houseNumber}`
-        .toLocaleLowerCase('id')
-        .includes(query)
-    ))
-  }, [members, search])
+        .toLocaleLowerCase("id")
+        .includes(query),
+    );
+  }, [members, search]);
 
   function openCreateDialog() {
-    setEditingMember(null)
-    setPosition('')
-    setFullName('')
-    setBlockCode('')
-    setHouseNumber('')
-    setPhone('')
-    setFormError(null)
-    setSuccess(null)
-    dialogRef.current?.showModal()
+    setEditingMember(null);
+    setPosition("");
+    setFullName("");
+    setBlockCode("");
+    setHouseNumber("");
+    setPhone("");
+    setFormError(null);
+    setSuccess(null);
+    dialogRef.current?.showModal();
   }
 
   function openEditDialog(member: PengurusMember) {
-    setEditingMember(member)
-    setPosition(member.position)
-    setFullName(member.fullName)
-    setBlockCode(member.blockCode)
-    setHouseNumber(member.houseNumber)
-    setPhone(member.phone)
-    setFormError(null)
-    setSuccess(null)
-    dialogRef.current?.showModal()
+    setEditingMember(member);
+    setPosition(member.position);
+    setFullName(member.fullName);
+    setBlockCode(member.blockCode);
+    setHouseNumber(member.houseNumber);
+    setPhone(member.phone);
+    setFormError(null);
+    setSuccess(null);
+    dialogRef.current?.showModal();
   }
 
   function closeDialog() {
-    dialogRef.current?.close()
+    dialogRef.current?.close();
   }
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setBusy(true)
-    setFormError(null)
-    setActionError(null)
-    setSuccess(null)
+    event.preventDefault();
+    setBusy(true);
+    setFormError(null);
+    setActionError(null);
+    setSuccess(null);
 
     const payload = {
       position: position.trim(),
@@ -91,58 +108,68 @@ export function PengurusPanel() {
       blockCode: blockCode.trim(),
       houseNumber: houseNumber.trim(),
       phone: phone.trim(),
-    }
+    };
 
     try {
       if (editingMember) {
         await api(`/api/pengurus/members/${editingMember.id}`, {
-          method: 'PUT',
+          method: "PUT",
           body: jsonBody(payload),
-        })
-        setSuccess(`Data ${payload.fullName} berhasil diperbarui.`)
+        });
+        setSuccess(`Data ${payload.fullName} berhasil diperbarui.`);
       } else {
-        await api('/api/pengurus/members', {
-          method: 'POST',
+        await api("/api/pengurus/members", {
+          method: "POST",
           body: jsonBody(payload),
-        })
-        setSuccess(`Pengurus ${payload.fullName} berhasil ditambahkan.`)
+        });
+        setSuccess(`Pengurus ${payload.fullName} berhasil ditambahkan.`);
       }
-      closeDialog()
-      await resource.reload()
+      closeDialog();
+      await resource.reload();
     } catch (reason) {
-      setFormError(reason instanceof Error ? reason.message : 'Data pengurus gagal disimpan.')
+      setFormError(
+        reason instanceof Error
+          ? reason.message
+          : "Data pengurus gagal disimpan.",
+      );
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
   }
 
   async function handleDelete(member: PengurusMember) {
-    if (!window.confirm(`Hapus data pengurus ${member.fullName}?`)) return
+    if (!window.confirm(`Hapus data pengurus ${member.fullName}?`)) return;
 
-    setDeletingId(member.id)
-    setActionError(null)
-    setSuccess(null)
+    setDeletingId(member.id);
+    setActionError(null);
+    setSuccess(null);
     try {
-      await api(`/api/pengurus/members/${member.id}`, { method: 'DELETE' })
-      setSuccess(`Data ${member.fullName} berhasil dihapus.`)
-      await resource.reload()
+      await api(`/api/pengurus/members/${member.id}`, { method: "DELETE" });
+      setSuccess(`Data ${member.fullName} berhasil dihapus.`);
+      await resource.reload();
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : 'Data pengurus gagal dihapus.')
+      setActionError(
+        reason instanceof Error
+          ? reason.message
+          : "Data pengurus gagal dihapus.",
+      );
     } finally {
-      setDeletingId(null)
+      setDeletingId(null);
     }
   }
 
   return (
     <Card>
       <SectionTitle
-        title="Pengurus lingkungan"
+        title="Pengurus Forum Warga Blok F&B Buana Cicalengka Raya 2"
         description="Kenali pengurus dan hubungi mereka untuk keperluan warga."
-        action={canCreate ? (
-          <Button type="button" onClick={openCreateDialog}>
-            <Plus size={16} /> Tambah pengurus
-          </Button>
-        ) : undefined}
+        action={
+          canCreate ? (
+            <Button type="button" onClick={openCreateDialog}>
+              <Plus size={16} /> Tambah pengurus
+            </Button>
+          ) : undefined
+        }
       />
 
       {success && <Notice variant="success">{success}</Notice>}
@@ -166,89 +193,108 @@ export function PengurusPanel() {
         </span>
       </div>
 
-      {resource.loading && !resource.data ? <LoadingState label="Memuat daftar pengurus..." /> : (
-        filteredMembers.length === 0 ? (
-          <div className="pengurus-empty-state">
-            <span className="pengurus-empty-icon"><UsersRound size={22} /></span>
-            <strong>{search ? 'Pengurus tidak ditemukan' : 'Belum ada data pengurus'}</strong>
-            <p>
-              {search
-                ? 'Coba kata kunci lain.'
-                : canCreate
-                  ? 'Tambahkan data pengurus agar warga dapat melihat informasi dan menghubungi mereka.'
-                  : 'Informasi pengurus akan ditampilkan di sini setelah ditambahkan oleh Sekretaris.'}
-            </p>
-            {!search && canCreate && (
-              <Button type="button" variant="secondary" onClick={openCreateDialog}>
-                <Plus size={15} /> Tambah pengurus pertama
-              </Button>
-            )}
-          </div>
-        ) : (
-          <div className="pengurus-member-grid">
-            {filteredMembers.map((member) => (
-              <article className="pengurus-member-card" key={member.id}>
-                <div className="pengurus-member-heading">
-                  <span className="pengurus-avatar" aria-hidden="true">{initials(member.fullName)}</span>
-                  <div className="pengurus-member-title">
-                    <span className="pengurus-position">{member.position}</span>
-                    <h3>{member.fullName}</h3>
-                  </div>
-                  {(canUpdate || canDelete) && (
-                    <div className="pengurus-member-actions">
-                      {canUpdate && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="button-small"
-                          onClick={() => openEditDialog(member)}
-                          aria-label={`Ubah data ${member.fullName}`}
-                          title="Ubah data"
-                        >
-                          <Pencil size={15} />
-                        </Button>
-                      )}
-                      {canDelete && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="button-small"
-                          onClick={() => void handleDelete(member)}
-                          disabled={deletingId === member.id}
-                          aria-label={`Hapus ${member.fullName}`}
-                          title="Hapus data"
-                        >
-                          <Trash2 size={15} />
-                        </Button>
-                      )}
-                    </div>
-                  )}
+      {resource.loading && !resource.data ? (
+        <LoadingState label="Memuat daftar pengurus..." />
+      ) : filteredMembers.length === 0 ? (
+        <div className="pengurus-empty-state">
+          <span className="pengurus-empty-icon">
+            <UsersRound size={22} />
+          </span>
+          <strong>
+            {search ? "Pengurus tidak ditemukan" : "Belum ada data pengurus"}
+          </strong>
+          <p>
+            {search
+              ? "Coba kata kunci lain."
+              : canCreate
+                ? "Tambahkan data pengurus agar warga dapat melihat informasi dan menghubungi mereka."
+                : "Informasi pengurus akan ditampilkan di sini setelah ditambahkan oleh Sekretaris."}
+          </p>
+          {!search && canCreate && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={openCreateDialog}
+            >
+              <Plus size={15} /> Tambah pengurus pertama
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="pengurus-member-grid">
+          {filteredMembers.map((member) => (
+            <article className="pengurus-member-card" key={member.id}>
+              <div className="pengurus-member-heading">
+                <span className="pengurus-avatar" aria-hidden="true">
+                  {initials(member.fullName)}
+                </span>
+                <div className="pengurus-member-title">
+                  <span className="pengurus-position">{member.position}</span>
+                  <h3>{member.fullName}</h3>
                 </div>
+                {(canUpdate || canDelete) && (
+                  <div className="pengurus-member-actions">
+                    {canUpdate && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="button-small"
+                        onClick={() => openEditDialog(member)}
+                        aria-label={`Ubah data ${member.fullName}`}
+                        title="Ubah data"
+                      >
+                        <Pencil size={15} />
+                      </Button>
+                    )}
+                    {canDelete && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="button-small"
+                        onClick={() => void handleDelete(member)}
+                        disabled={deletingId === member.id}
+                        aria-label={`Hapus ${member.fullName}`}
+                        title="Hapus data"
+                      >
+                        <Trash2 size={15} />
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
 
-                <div className="pengurus-member-details">
-                  <div>
-                    <MapPin size={16} aria-hidden="true" />
-                    <span>Blok {member.blockCode} · Rumah {member.houseNumber}</span>
-                  </div>
-                  <a href={`tel:${member.phone.replace(/[^\d+]/g, '')}`}>
-                    <Phone size={16} aria-hidden="true" />
-                    <span>{member.phone}</span>
-                  </a>
+              <div className="pengurus-member-details">
+                <div>
+                  <MapPin size={16} aria-hidden="true" />
+                  <span>
+                    Blok {member.blockCode} · Rumah {member.houseNumber}
+                  </span>
                 </div>
-              </article>
-            ))}
-          </div>
-        )
+                <a href={`tel:${member.phone.replace(/[^\d+]/g, "")}`}>
+                  <Phone size={16} aria-hidden="true" />
+                  <span>{member.phone}</span>
+                </a>
+              </div>
+            </article>
+          ))}
+        </div>
       )}
 
       <dialog ref={dialogRef} className="pengurus-dialog">
         <form onSubmit={(event) => void handleSave(event)}>
           <div className="pengurus-dialog-header">
             <div>
-              <span className="eyebrow">{editingMember ? 'PERBARUI DATA' : 'DATA PENGURUS'}</span>
-              <h3>{editingMember ? 'Ubah pengurus' : 'Tambah pengurus'}</h3>
+              <span className="eyebrow">
+                {editingMember ? "PERBARUI DATA" : "DATA PENGURUS"}
+              </span>
+              <h3>{editingMember ? "Ubah pengurus" : "Tambah pengurus"}</h3>
             </div>
-            <button type="button" className="pengurus-dialog-close" onClick={closeDialog} aria-label="Tutup">
+            <button
+              type="button"
+              className="pengurus-dialog-close"
+              onClick={closeDialog}
+              aria-label="Tutup"
+            >
               <X size={19} />
             </button>
           </div>
@@ -282,7 +328,9 @@ export function PengurusPanel() {
                   required
                   maxLength={20}
                   value={blockCode}
-                  onChange={(event) => setBlockCode(event.target.value.toUpperCase())}
+                  onChange={(event) =>
+                    setBlockCode(event.target.value.toUpperCase())
+                  }
                   placeholder="Contoh: F"
                 />
               </label>
@@ -314,13 +362,24 @@ export function PengurusPanel() {
 
           {formError && <Notice>{formError}</Notice>}
           <div className="pengurus-dialog-actions">
-            <Button type="button" variant="secondary" onClick={closeDialog} disabled={busy}>Batal</Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={closeDialog}
+              disabled={busy}
+            >
+              Batal
+            </Button>
             <Button type="submit" disabled={busy}>
-              {busy ? 'Menyimpan...' : editingMember ? 'Simpan perubahan' : 'Simpan pengurus'}
+              {busy
+                ? "Menyimpan..."
+                : editingMember
+                  ? "Simpan perubahan"
+                  : "Simpan pengurus"}
             </Button>
           </div>
         </form>
       </dialog>
     </Card>
-  )
+  );
 }
