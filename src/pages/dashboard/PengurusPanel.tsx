@@ -10,13 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../../auth/AuthContext";
-import {
-  Button,
-  Card,
-  LoadingState,
-  Notice,
-  SectionTitle,
-} from "../../components/UI";
+import { Button, Card, LoadingState, Notice } from "../../components/UI";
 import { api, jsonBody } from "../../lib/api";
 import { useResource } from "../../hooks/useResource";
 import type { PengurusMember } from "../../types";
@@ -160,17 +154,29 @@ export function PengurusPanel() {
 
   return (
     <Card>
-      <SectionTitle
-        title="Pengurus Forum Warga Blok F&B Buana Cicalengka Raya 2"
-        description="Kenali pengurus dan hubungi mereka untuk keperluan warga."
-        action={
-          canCreate ? (
-            <Button type="button" onClick={openCreateDialog}>
-              <Plus size={16} /> Tambah pengurus
-            </Button>
-          ) : undefined
-        }
-      />
+      <div className="pengurus-hero">
+        <div className="pengurus-hero-copy">
+          <span className="pengurus-hero-mark" aria-hidden="true">
+            <UsersRound size={25} />
+          </span>
+          <div className="pengurus-hero-text">
+            <span className="pengurus-hero-eyebrow">
+              FORUM WARGA · BUANA CICALENGKA RAYA 2
+            </span>
+            <h2>Pengurus Blok F&amp;B</h2>
+            <p>Kenali pengurus dan hubungi mereka untuk keperluan warga.</p>
+          </div>
+        </div>
+        {canCreate && (
+          <Button
+            className="pengurus-hero-action"
+            type="button"
+            onClick={openCreateDialog}
+          >
+            <Plus size={16} /> Tambah pengurus
+          </Button>
+        )}
+      </div>
 
       {success && <Notice variant="success">{success}</Notice>}
       {actionError && <Notice>{actionError}</Notice>}
@@ -208,7 +214,7 @@ export function PengurusPanel() {
               ? "Coba kata kunci lain."
               : canCreate
                 ? "Tambahkan data pengurus agar warga dapat melihat informasi dan menghubungi mereka."
-                : "Informasi pengurus akan ditampilkan di sini setelah ditambahkan oleh Sekretaris."}
+                : "Informasi pengurus akan ditampilkan di sini setelah ditambahkan oleh Admin."}
           </p>
           {!search && canCreate && (
             <Button

@@ -58,6 +58,71 @@
   background: #93c858;
 }
 
+.pengurus-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 20px;
+  padding: 22px;
+  border: 1px solid #dfece0;
+  border-radius: 17px;
+  background:
+    radial-gradient(circle at 93% 8%, rgba(147, 200, 88, 0.18), transparent 30%),
+    linear-gradient(115deg, #f3f9f2, #ffffff 76%);
+}
+
+.pengurus-hero-copy {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 16px;
+}
+
+.pengurus-hero-mark {
+  display: grid;
+  width: 54px;
+  height: 54px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #d7e9d4;
+  border-radius: 17px;
+  background: linear-gradient(145deg, #eaf5e5, #dcefd4);
+  color: #34704d;
+  box-shadow: 0 5px 14px rgba(48, 105, 68, 0.09);
+}
+
+.pengurus-hero-text {
+  min-width: 0;
+}
+
+.pengurus-hero-eyebrow {
+  color: #66836d;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+}
+
+.pengurus-hero h2 {
+  margin: 5px 0 0;
+  color: #20392e;
+  font-size: clamp(20px, 2.4vw, 27px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+}
+
+.pengurus-hero p {
+  margin: 7px 0 0;
+  color: #718078;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pengurus-hero-action {
+  flex: 0 0 auto;
+}
+
 .pengurus-toolbar {
   display: flex;
   align-items: center;
@@ -330,6 +395,28 @@
 }
 
 @media (max-width: 520px) {
+  .pengurus-hero {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 16px;
+    padding: 18px;
+  }
+
+  .pengurus-hero-copy {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .pengurus-hero-mark {
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+  }
+
+  .pengurus-hero-action {
+    justify-content: center;
+  }
+
   .pengurus-toolbar {
     align-items: stretch;
     flex-direction: column;
