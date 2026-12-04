@@ -62,6 +62,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
   const [showRecoveryHelp, setShowRecoveryHelp] = useState(false)
 
   const claimableHousesResource = useResource<ClaimableHouse[]>(
@@ -128,6 +129,7 @@ export function LoginPage() {
   function switchMode(nextMode: AuthMode) {
     setMode(nextMode)
     setError(null)
+    setSuccess(null)
     setShowRecoveryHelp(false)
     if (nextMode === 'claim') {
       void claimableHousesResource.reload()
@@ -138,6 +140,7 @@ export function LoginPage() {
     event.preventDefault()
     setSubmitting(true)
     setError(null)
+    setSuccess(null)
     try {
       const trimmedUsername = username.trim()
       const user = await signIn(trimmedUsername, password)
@@ -176,6 +179,7 @@ export function LoginPage() {
 
     setSubmitting(true)
     setError(null)
+    setSuccess(null)
     try {
       const result = await api<{ username: string; houseCode: string; message: string }>(
         '/api/public/claim-house',
@@ -192,9 +196,14 @@ export function LoginPage() {
           }),
         },
       )
-      const loggedInUser = await signIn(result.username, claimPassword)
-      saveCredentials(result.username, claimPassword)
-      navigate(dashboardPathForRole(loggedInUser.role), { replace: true })
+      setUsername(result.username)
+      setPassword(claimPassword)
+      setClaimPassword('')
+      setConfirmClaimPassword('')
+      setMode('login')
+      setSuccess(
+        `Aktivasi rumah ${activeClaimHouse.houseCode} berhasil. Silakan masuk menggunakan username ${result.username} (kode blok/rumah) dan password yang Anda buat saat aktivasi.`,
+      )
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Aktivasi akun warga gagal.')
     } finally {
@@ -264,6 +273,7 @@ export function LoginPage() {
             </div>
 
             {(error || startupError) && <Notice>{error || startupError}</Notice>}
+            {success && <Notice variant="success">{success}</Notice>}
 
             {mode === 'login' ? (
               <form className="form-stack" name="kaskita-login" method="post" onSubmit={handleLoginSubmit}>
