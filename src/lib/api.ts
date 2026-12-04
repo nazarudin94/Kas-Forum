@@ -413,7 +413,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (path === '/api/bendahara/payments/approved-monthly' && method === 'GET') {
     const rows = unwrapRows(await supabase
       .from('payments')
-      .select('id, bill_id, house_id, fund_id, amount_paid, payment_method, status, created_at, verified_at, treasury_received_at, finance_funds!inner(name, type), houses!inner(house_code, block_code), bills!inner(period_key)')
+      .select('id, bill_id, house_id, fund_id, amount_paid, payment_method, status, created_at, verified_at, treasury_received_at, finance_funds!inner(name, type), houses!inner(house_code, block_code), bills!inner(period_key), users!payments_verified_by_fkey(full_name)')
       .eq('status', 'APPROVED')
       .eq('finance_funds.type', 'RECURRING')
       .not('bill_id', 'is', null)

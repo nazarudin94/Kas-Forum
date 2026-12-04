@@ -467,6 +467,88 @@ export function printPaymentReceipt(payment: Payment, periodKey?: string): void 
   printHtmlDocument('Kwitansi Pembayaran', receiptHtml, { showSignatures: false })
 }
 
+export function exportApprovedMonthlyPaymentsCsv(payments: Payment[]): void {
+  const dateStr = new Date().toISOString().slice(0, 10)
+  const total = payments.reduce((sum, payment) => sum + BigInt(payment.amountPaid), 0n)
+  const rows: (string | number)[][] = [
+    ['DAFTAR IURAN BULANAN YANG SUDAH DIBAYAR'],
+    ['Tanggal Unduh', formatDateIso(new Date())],
+    ['Jumlah Pembayaran', payments.length],
+    ['Total Nominal', formatCurrency(total)],
+    [],
+    [
+      'ID Transaksi',
+      'Rumah',
+      'Blok',
+      'Pos Iuran',
+      'Periode',
+      'Metode Pembayaran',
+      'Tanggal Disetujui',
+      'Diverifikasi Oleh',
+      'Status Serah-Terima',
+      'Tanggal Diterima Bendahara',
+      'Nominal',
+    ],
+    ...payments.map((payment) => [
+      payment.id,
+      payment.houseCode ?? '—',
+      payment.blockCode ?? '—',
+      payment.fundName,
+      payment.periodKey ?? '—',
+      payment.paymentMethod === 'CASH' ? 'Tunai' : 'Transfer',
+      formatDate(payment.verifiedAt ?? payment.createdAt),
+      payment.verifierName ?? '—',
+      payment.treasuryReceivedAt ? 'Diterima Bendahara utama' : 'Menunggu serah-terima',
+      formatDate(payment.treasuryReceivedAt),
+      formatCurrency(payment.amountPaid),
+    ]),
+  ]
+
+  downloadCsv(`Iuran_Bulanan_Sudah_Dibayar_${dateStr}.csv`, rows)
+}
+
+export function exportApprovedMonthlyPaymentsPrint(payments: Payment[]): void {
+  const total = payments.reduce((sum, payment) => sum + BigInt(payment.amountPaid), 0n)
+  const rows = payments
+    .map(
+      (payment, index) => `
+        <tr>
+          <td class="text-center">${index + 1}</td>
+          <td>${escapeHtml(payment.houseCode ?? '—')}<br><small>Blok ${escapeHtml(payment.blockCode ?? '—')}</small></td>
+          <td>${escapeHtml(payment.fundName)}<br><small>Periode ${escapeHtml(payment.periodKey ?? '—')}</small></td>
+          <td>${payment.paymentMethod === 'CASH' ? 'Tunai' : 'Transfer'}</td>
+          <td>${escapeHtml(formatDate(payment.verifiedAt ?? payment.createdAt))}<br><small>${escapeHtml(payment.verifierName ?? '—')}</small></td>
+          <td>${payment.treasuryReceivedAt ? 'Diterima Bendahara utama' : 'Menunggu serah-terima'}<br><small>${escapeHtml(formatDate(payment.treasuryReceivedAt))}</small></td>
+          <td class="text-right"><b>${formatCurrency(payment.amountPaid)}</b></td>
+        </tr>
+      `,
+    )
+    .join('')
+  const reportHtml = `
+    <div class="doc-subtitle">Daftar pembayaran iuran rutin yang telah disetujui</div>
+    <div class="summary-boxes">
+      <div class="summary-box"><span>Jumlah transaksi</span><strong>${payments.length}</strong></div>
+      <div class="summary-box"><span>Total nominal</span><strong>${formatCurrency(total)}</strong></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th class="text-center">No.</th>
+          <th>Rumah</th>
+          <th>Pos / Periode</th>
+          <th>Metode</th>
+          <th>Disetujui / Verifikator</th>
+          <th>Status serah-terima</th>
+          <th class="text-right">Nominal</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  `
+
+  printHtmlDocument('Daftar Iuran Bulanan Sudah Dibayar', reportHtml, { showSignatures: false })
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. UNDUH / CETAK LAPORAN KEUANGAN
 // ─────────────────────────────────────────────────────────────────────────────

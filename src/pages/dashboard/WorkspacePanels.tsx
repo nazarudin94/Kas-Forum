@@ -44,6 +44,8 @@ import { useResource } from "../../hooks/useResource";
 import { api, jsonBody } from "../../lib/api";
 import {
   canExportDocuments,
+  exportApprovedMonthlyPaymentsCsv,
+  exportApprovedMonthlyPaymentsPrint,
   exportRondaScheduleCsv,
   exportRondaSchedulePrint,
   exportWargaListCsv,
@@ -2093,6 +2095,7 @@ function IncomePanel({
 }) {
   const { user } = useAuth();
   const isMainTreasurer = user?.role === "BENDAHARA";
+  const canExport = canExportDocuments(user);
   const fundsResource = useResource<FinanceFund[]>("/api/bendahara/funds");
   const unpaidBillsResource = useResource<UnpaidHouseBill[]>(
     "/api/bendahara/bills/unpaid",
@@ -2716,9 +2719,37 @@ function IncomePanel({
           title="Iuran bulanan yang sudah dibayar"
           description="Pembayaran tagihan iuran rutin yang sudah disetujui; status serah-terima ditampilkan per transaksi."
           action={
-            <span className="tiny-count">
-              {filteredMonthlyPayments.length} pembayaran
-            </span>
+            <div className="arrears-heading-actions">
+              <span className="tiny-count">
+                {filteredMonthlyPayments.length} pembayaran
+              </span>
+              {canExport && filteredMonthlyPayments.length > 0 && (
+                <>
+                  <Button
+                    className="button-small"
+                    type="button"
+                    variant="secondary"
+                    onClick={() =>
+                      exportApprovedMonthlyPaymentsPrint(filteredMonthlyPayments)
+                    }
+                    title="Cetak atau simpan data iuran bulanan sebagai PDF"
+                  >
+                    <Printer size={14} /> Unduh PDF
+                  </Button>
+                  <Button
+                    className="button-small"
+                    type="button"
+                    variant="secondary"
+                    onClick={() =>
+                      exportApprovedMonthlyPaymentsCsv(filteredMonthlyPayments)
+                    }
+                    title="Unduh data iuran bulanan dalam format Excel / CSV"
+                  >
+                    <Download size={14} /> Unduh CSV
+                  </Button>
+                </>
+              )}
+            </div>
           }
         />
         {approvedMonthlyResource.error && (
