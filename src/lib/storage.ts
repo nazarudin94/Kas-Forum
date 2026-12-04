@@ -1,4 +1,8 @@
 import { getSupabase } from './supabase'
+import type { ResidentDocumentType } from '../types'
+
+const RESIDENT_DOCUMENT_MAX_BYTES = 300 * 1024
+const RESIDENT_DOCUMENT_MAX_INPUT_BYTES = 10 * 1024 * 1024
 
 /**
  * Kompresi gambar client-side menjadi format WebP berkualitas tinggi dengan ukuran berkas kecil (~80-150 KB).
@@ -99,6 +103,66 @@ export async function uploadPaymentProof(file: File): Promise<string> {
   }
 
   return filePath
+}
+
+export async function uploadResidentDocument(file: File, documentType: ResidentDocumentType): Promise<void> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('Pilih berkas gambar JPG, PNG, atau WebP.')
+  }
+  if (file.size > RESIDENT_DOCUMENT_MAX_INPUT_BYTES) {
+    throw new Error('Ukuran gambar sebelum kompresi maksimal 10 MB.')
+  }
+
+  const attempts = [
+    { dimension: 1600, quality: 0.82 },
+    { dimension: 1400, quality: 0.72 },
+    { dimension: 1200, quality: 0.62 },
+    { dimension: 1000, quality: 0.52 },
+  ]
+  let compressedBlob: Blob | null = null
+  for (const attempt of attempts) {
+    compressedBlob = await compressImageToWebP(file, attempt.dimension, attempt.quality)
+    if (compressedBlob.size <= RESIDENT_DOCUMENT_MAX_BYTES) break
+  }
+  if (!compressedBlob || compressedBlob.size > RESIDENT_DOCUMENT_MAX_BYTES) {
+    throw new Error('Gambar tidak dapat dikompresi hingga batas 300 KB. Coba foto ulang dengan resolusi lebih rendah.')
+  }
+
+  const supabase = getSupabase()
+  const { data: authData, error: authError } = await supabase.auth.getUser()
+  if (authError || !authData.user) {
+    throw new Error('Sesi login telah berakhir. Silakan login kembali.')
+  }
+
+  const objectPath = `public/${authData.user.id}/${documentType}.webp`
+  const { error: saveError } = await supabase.rpc('save_resident_document', {
+    requested_document_type: documentType,
+    requested_object_path: objectPath,
+  })
+  if (saveError) {
+    throw new Error(`Gagal menyiapkan unggahan dokumen: ${saveError.message}`)
+  }
+
+  const { error: uploadError } = await supabase.storage
+    .from('resident-documents')
+    .upload(objectPath, compressedBlob, {
+      contentType: 'image/webp',
+      cacheControl: '0',
+      upsert: true,
+    })
+  if (uploadError) {
+    throw new Error(`Gagal mengunggah dokumen ${documentType}: ${uploadError.message}`)
+  }
+}
+
+export async function getResidentDocumentSignedUrl(objectPath: string): Promise<string> {
+  const { data, error } = await getSupabase().storage
+    .from('resident-documents')
+    .createSignedUrl(objectPath, 300)
+  if (error || !data?.signedUrl) {
+    throw new Error(`Gagal membuka dokumen: ${error?.message ?? 'URL aman tidak tersedia.'}`)
+  }
+  return data.signedUrl
 }
 
 /**

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Eye, EyeOff, Plus, UserPlus, X } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, Plus, Trash2, UserPlus, X } from 'lucide-react'
 import { Button, Card, EmptyState, LoadingState, Notice, SectionTitle } from '../../components/UI'
 import { useAuth } from '../../auth/AuthContext'
-import { getSupabase, getSupabaseSchema } from '../../lib/supabase'
+import { getSupabase } from '../../lib/supabase'
 
 type PermissionAction = 'can_view' | 'can_create' | 'can_update' | 'can_delete'
 
@@ -51,6 +51,11 @@ interface HouseRecord {
   house_code: string
 }
 
+interface AdminUserManagementResponse {
+  message?: string
+  temporaryPassword?: string
+}
+
 type PermissionDraft = Record<number, Record<number, Omit<RoleMenuPermission, 'role_id' | 'menu_id'>>>
 
 function requireRows<T>(
@@ -77,7 +82,9 @@ function initialDraft(roles: RbacRole[], menus: RbacMenu[], permissions: RoleMen
   ]))
 }
 
-async function invokeAdminUserManagement(body: Record<string, unknown>) {
+async function invokeAdminUserManagement(
+  body: Record<string, unknown>,
+): Promise<AdminUserManagementResponse | null> {
   const supabase = getSupabase()
   const action = body.action
 
@@ -86,20 +93,7 @@ async function invokeAdminUserManagement(body: Record<string, unknown>) {
       requested_user_id: body.userId,
       requested_is_active: body.isActive,
     })
-    if (!rpcError) return
-    if (!rpcError.message?.includes('not found') && rpcError.code !== 'PGRST202') {
-      throw new Error(rpcError.message)
-    }
-  } else if (action === 'create') {
-    const { error: rpcError } = await supabase.rpc('admin_create_user', {
-      requested_username: String(body.username ?? ''),
-      requested_full_name: String(body.fullName ?? ''),
-      requested_password: String(body.password ?? ''),
-      requested_role_id: Number(body.roleId),
-      requested_warga_id: body.wargaId !== null && body.wargaId !== undefined ? Number(body.wargaId) : null,
-      requested_is_active: body.isActive ?? true,
-    })
-    if (!rpcError) return
+    if (!rpcError) return null
     if (!rpcError.message?.includes('not found') && rpcError.code !== 'PGRST202') {
       throw new Error(rpcError.message)
     }
@@ -111,20 +105,16 @@ async function invokeAdminUserManagement(body: Record<string, unknown>) {
       requested_role_id: Number(body.roleId),
       requested_warga_id: body.wargaId !== null && body.wargaId !== undefined ? Number(body.wargaId) : null,
     })
-    if (!rpcError) return
+    if (!rpcError) return null
     if (!rpcError.message?.includes('not found') && rpcError.code !== 'PGRST202') {
       throw new Error(rpcError.message)
     }
   }
 
-  const payloadBody = {
-    ...body,
-    schema: getSupabaseSchema(),
-  }
-  const { error } = await supabase.functions.invoke('admin-user-management', {
-    body: payloadBody,
+  const { data, error } = await supabase.functions.invoke<AdminUserManagementResponse>('admin-user-management', {
+    body,
   })
-  if (!error) return
+  if (!error) return data
 
   let message = error.message
   if ('context' in error && error.context instanceof Response) {
@@ -437,7 +427,11 @@ export function RbacManagementPanel({ section }: { section: 'users' | 'role-menu
                       houseCodeById={houseCodeById}
                       userMenus={userMenus}
                       houseCode={houseCode}
-                      onSaved={loadData}
+                      roleKey={role?.role_key ?? ''}
+                      onSaved={async (message) => {
+                        if (message) setSuccess(message)
+                        await loadData()
+                      }}
                     />
                   )
                 })}
@@ -795,6 +789,7 @@ function UserAssignmentRow({
   houseCodeById,
   userMenus,
   houseCode,
+  roleKey,
   onSaved,
 }: {
   user: RbacUser
@@ -805,7 +800,8 @@ function UserAssignmentRow({
   houseCodeById: Map<number, string>
   userMenus: string[]
   houseCode: string | null | undefined
-  onSaved: () => Promise<void>
+  roleKey: string
+  onSaved: (message?: string) => Promise<void>
 }) {
   const [username, setUsername] = useState(user.username)
   const [fullName, setFullName] = useState(user.full_name)
@@ -813,6 +809,7 @@ function UserAssignmentRow({
   const [wargaId, setWargaId] = useState(user.warga_id === null ? '' : String(user.warga_id))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null)
   const selectedRole = roles.find((role) => String(role.id) === roleId)
   const isResidentRole = selectedRole?.role_key === 'WARGA'
   const changed = username !== user.username
@@ -823,6 +820,7 @@ function UserAssignmentRow({
   async function saveAssignment() {
     setSaving(true)
     setError(null)
+    setTemporaryPassword(null)
     try {
       await invokeAdminUserManagement({
         action: 'update',
@@ -846,6 +844,7 @@ function UserAssignmentRow({
     }
     setSaving(true)
     setError(null)
+    setTemporaryPassword(null)
     try {
       await invokeAdminUserManagement({
         action: 'set-active',
@@ -855,6 +854,55 @@ function UserAssignmentRow({
       await onSaved()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Status akun gagal diperbarui.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function resetPassword() {
+    if (!window.confirm(`Atur password sementara baru untuk akun ${user.username}? Sampaikan password hanya melalui saluran pribadi.`)) {
+      return
+    }
+    setSaving(true)
+    setError(null)
+    setTemporaryPassword(null)
+    try {
+      const result = await invokeAdminUserManagement({
+        action: 'reset-password',
+        userId: user.id,
+      })
+      if (!result?.temporaryPassword) {
+        throw new Error('Password sementara tidak diterima dari Supabase.')
+      }
+      setTemporaryPassword(result.temporaryPassword)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Password pengguna gagal direset.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function deleteUser() {
+    const confirmation = [
+      `Hapus permanen akun ${user.username} dan profil loginnya?`,
+      'Data rumah/warga dan riwayat transaksi akan dipertahankan.',
+      'Akun yang tercatat pada riwayat keuangan tidak dapat dihapus.',
+      roleKey === 'WARGA' ? 'Dokumen digital akun ini juga akan dihapus.' : '',
+    ].filter(Boolean).join('\n\n')
+    if (!window.confirm(confirmation)) return
+
+    setSaving(true)
+    setError(null)
+    setTemporaryPassword(null)
+    try {
+      const result = await invokeAdminUserManagement({
+        action: 'delete',
+        userId: user.id,
+      })
+      if (!result?.message) throw new Error('Supabase tidak mengonfirmasi penghapusan akun.')
+      await onSaved(result.message)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Akun pengguna gagal dihapus.')
     } finally {
       setSaving(false)
     }
@@ -935,6 +983,17 @@ function UserAssignmentRow({
           >
             {saving ? 'Menyimpan...' : 'Simpan perubahan'}
           </Button>
+          {roleKey !== 'WARGA' && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={saving || changed || user.id === currentUserId}
+              onClick={() => void resetPassword()}
+              title={user.id === currentUserId ? 'Tidak dapat mereset akun sendiri dari halaman ini' : 'Atur password sementara untuk akun ini'}
+            >
+              <KeyRound size={14} /> Reset password
+            </Button>
+          )}
           <Button
             type="button"
             variant={user.is_active ? 'danger' : 'secondary'}
@@ -943,7 +1002,23 @@ function UserAssignmentRow({
           >
             {user.is_active ? 'Nonaktifkan' : 'Aktifkan'}
           </Button>
+          <Button
+            type="button"
+            variant="danger"
+            disabled={saving || user.id === currentUserId}
+            onClick={() => void deleteUser()}
+            title={user.id === currentUserId ? 'Tidak dapat menghapus akun sendiri' : 'Hapus permanen akun dan profil login'}
+          >
+            <Trash2 size={14} /> Hapus
+          </Button>
         </div>
+        {temporaryPassword && (
+          <div style={{ marginTop: '8px', padding: '8px', borderRadius: '7px', background: '#ecfdf5', color: '#166534' }}>
+            <strong>Password sementara {user.username}: </strong>
+            <code>{temporaryPassword}</code>
+            <small style={{ display: 'block', marginTop: '4px' }}>Sampaikan secara pribadi dan minta pengguna segera menggantinya.</small>
+          </div>
+        )}
       </td>
     </tr>
   )

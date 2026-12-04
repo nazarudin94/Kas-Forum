@@ -320,8 +320,7 @@ export function LoginPage() {
                     <strong>Reset password secara manual</strong>
                     <p>
                       Hubungi Sekretaris atau pengurus yang diberi akses reset password. Sampaikan nama
-                      dan kode rumah/username agar akun dapat diverifikasi. Jangan berikan password lama, kode klaim,
-                      atau foto KTP/KK melalui chat.
+                      dan kode rumah/username agar akun dapat diverifikasi.
                     </p>
                   </div>
                 )}

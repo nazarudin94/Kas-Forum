@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   ArrowUpRight,
   Banknote,
@@ -154,18 +154,18 @@ function initialDashboardTab(user: User | null): DashboardTab {
 
 function SummaryCards({ summary }: { summary: FinanceSummary }) {
   const cards = [
-    { label: 'Saldo kas saat ini', value: summary.currentBalance, tone: 'stat-dark', icon: Banknote },
-    { label: 'Total pemasukan', value: summary.totalIncome, tone: 'stat-green', icon: ArrowUpRight },
-    { label: 'Total pengeluaran', value: summary.totalExpense, tone: 'stat-light', icon: ReceiptText },
+    { label: 'Saldo kas saat ini', value: summary.currentBalance, description: 'Pemasukan diterima − pengeluaran disetujui', tone: 'stat-dark', icon: Banknote },
+    { label: 'Total pemasukan', value: summary.totalIncome, description: 'Uang yang sudah diterima Bendahara utama', tone: 'stat-green', icon: ArrowUpRight },
+    { label: 'Total pengeluaran', value: summary.totalExpense, description: 'Transaksi berstatus disetujui', tone: 'stat-light', icon: ReceiptText },
   ]
 
   return (
     <div className="stats-grid">
-      {cards.map(({ label, value, tone, icon: Icon }) => (
+      {cards.map(({ label, value, description, tone, icon: Icon }) => (
         <Card className={`stat-card ${tone}`} key={label}>
           <div className="stat-label"><span>{label}</span><Icon size={17} /></div>
           <strong>{formatCurrency(value)}</strong>
-          <small>{label === 'Saldo kas saat ini' ? 'Pemasukan disetujui − pengeluaran disetujui' : 'Transaksi berstatus disetujui'}</small>
+          <small>{description}</small>
         </Card>
       ))}
     </div>
@@ -307,6 +307,7 @@ export function DashboardPage() {
   const canViewOverview = Boolean(user?.menus.some((menu) => menu.key === 'overview' && menu.canView))
   const canViewReview = Boolean(user?.menus.some((menu) => menu.key === 'review' && menu.canView))
   const canViewBills = Boolean(user?.menus.some((menu) => menu.key === 'bills' && menu.canView))
+  const canViewArrears = Boolean(user?.menus.some((menu) => menu.key === 'arrears' && menu.canView))
   const isCustomRole = !roleDetails[role]
   const configuredNav = details.nav.flatMap((item) => {
     const menu = user?.menus.find((entry) => entry.key === item.id && entry.canView)
@@ -342,12 +343,37 @@ export function DashboardPage() {
   } = useResource<Bill[]>(
     canViewBills ? '/api/warga/bills' : null,
   )
+  const {
+    data: pendingDigitalDocumentCount,
+    error: pendingDigitalDocumentsError,
+    reload: reloadPendingDigitalDocuments,
+  } = useResource<number>(
+    role === 'SEKRETARIS' && canViewArrears
+      ? '/api/sekretaris/resident-documents/pending-count'
+      : null,
+  )
+  useEffect(() => {
+    if (role !== 'SEKRETARIS' || !canViewArrears) return
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void reloadPendingDigitalDocuments()
+      }
+    }
+    const intervalId = window.setInterval(refreshIfVisible, 30_000)
+    window.addEventListener('focus', refreshIfVisible)
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', refreshIfVisible)
+    }
+  }, [canViewArrears, reloadPendingDigitalDocuments, role])
   const pendingReviewCount = pendingReviews?.length ?? 0
   const unpaidBillCount = residentBills?.filter((bill) => bill.status === 'UNPAID').length ?? 0
 
   function badgeCountForTab(tab: DashboardTab): number {
     if (tab === 'review') return pendingReviewCount
     if (tab === 'bills') return unpaidBillCount
+    if (tab === 'arrears' && role === 'SEKRETARIS') return pendingDigitalDocumentCount ?? 0
     return 0
   }
 
@@ -359,6 +385,7 @@ export function DashboardPage() {
     setActiveTab(tab)
     if (canViewReview) void reloadPendingReviews()
     if (canViewBills) void reloadResidentBills()
+    if (role === 'SEKRETARIS' && canViewArrears) void reloadPendingDigitalDocuments()
   }
 
   async function handleLogout() {
@@ -453,6 +480,7 @@ export function DashboardPage() {
             <Notice variant="info">Role ini belum memiliki menu. Hubungi ADMIN untuk mengatur permission.</Notice>
           )}
           {role !== 'ADMIN' && summaryError && <Notice>{summaryError}</Notice>}
+          {role === 'SEKRETARIS' && pendingDigitalDocumentsError && <Notice>{pendingDigitalDocumentsError}</Notice>}
           {canViewOverview && activeTab !== 'profile' && summaryLoading && !summary && (
             <LoadingState label="Memuat ringkasan kas..." />
           )}
@@ -473,7 +501,10 @@ export function DashboardPage() {
             <KetuaWorkspace tab={activeTab} />
           )}
           {role === 'SEKRETARIS' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
-            <KetuaWorkspace tab={activeTab} />
+            <KetuaWorkspace
+              tab={activeTab}
+              onResidentDocumentReviewed={reloadPendingDigitalDocuments}
+            />
           )}
           {isCustomRole && activeTab !== 'ronda' && isBendaharaTab(activeTab) && (
             <BendaharaWorkspace tab={activeTab} onFinanceChange={refreshFinance} />

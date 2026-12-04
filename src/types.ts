@@ -95,6 +95,7 @@ export interface Payment {
   submittedBy?: string
   verifiedAt?: string | null
   verifierName?: string | null
+  treasuryReceivedAt?: string | null
 }
 
 export interface FinanceFund {
@@ -192,6 +193,40 @@ export interface WargaProfile {
   phone: string | null
   phoneMasked?: string | null
   createdAt: string
+}
+
+export type ResidentDocumentType = 'KTP' | 'KK'
+export type ResidentDocumentStatus = 'PENDING' | 'VERIFIED' | 'REJECTED'
+export type ResidentDocumentSubmissionMethod = 'DIGITAL' | 'PHYSICAL'
+
+export interface ResidentDocument {
+  id: number
+  houseId: number
+  residentType: 'OWNER' | 'TENANT'
+  residentName: string
+  documentType: ResidentDocumentType
+  submissionMethod: ResidentDocumentSubmissionMethod
+  objectPath: string | null
+  status: ResidentDocumentStatus
+  reviewNote: string | null
+  uploadedAt: string
+  reviewedAt: string | null
+}
+
+export interface HouseResidentDocumentStatus {
+  id: number | null
+  userId: string | null
+  wargaId: number | null
+  houseId: number
+  residentType: 'OWNER' | 'TENANT'
+  residentName: string
+  documentType: ResidentDocumentType
+  submissionMethod: ResidentDocumentSubmissionMethod | null
+  objectPath: string | null
+  status: ResidentDocumentStatus | null
+  reviewNote: string | null
+  uploadedAt: string | null
+  reviewedAt: string | null
 }
 
 export interface TenantAccount {

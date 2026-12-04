@@ -1,5 +1,5 @@
-import type { ChangeEvent, FormEvent } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import type { ChangeEvent, FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -28,11 +28,20 @@ import {
   UsersRound,
   Wallet,
   X,
-} from 'lucide-react'
-import { Button, Card, EmptyState, LoadingState, MoneyInput, Notice, SectionTitle, StatusBadge } from '../../components/UI'
-import { useAuth } from '../../auth/AuthContext'
-import { useResource } from '../../hooks/useResource'
-import { api, jsonBody } from '../../lib/api'
+} from "lucide-react";
+import {
+  Button,
+  Card,
+  EmptyState,
+  LoadingState,
+  MoneyInput,
+  Notice,
+  SectionTitle,
+  StatusBadge,
+} from "../../components/UI";
+import { useAuth } from "../../auth/AuthContext";
+import { useResource } from "../../hooks/useResource";
+import { api, jsonBody } from "../../lib/api";
 import {
   canExportDocuments,
   exportRondaScheduleCsv,
@@ -40,182 +49,241 @@ import {
   exportWargaListCsv,
   exportWargaListPrint,
   printPaymentReceipt,
-} from '../../lib/export'
-import { formatCurrency, formatDate, formatNominalInput, parseNominalInput } from '../../lib/format'
-import { downloadFile } from '../../lib/download'
-import { getProofSignedUrl, uploadPaymentProof } from '../../lib/storage'
-import { getSupabase } from '../../lib/supabase'
+} from "../../lib/export";
+import {
+  formatCurrency,
+  formatDate,
+  formatNominalInput,
+  parseNominalInput,
+} from "../../lib/format";
+import { downloadFile } from "../../lib/download";
+import {
+  getProofSignedUrl,
+  getResidentDocumentSignedUrl,
+  uploadPaymentProof,
+  uploadResidentDocument,
+} from "../../lib/storage";
+import { getSupabase } from "../../lib/supabase";
 import type {
   Bill,
   Expense,
   FinanceFund,
   HouseArrears,
+  HouseResidentDocumentStatus,
   HouseOccupancyStatus,
   Payment,
   RondaDayKey,
   RondaSchedule,
+  ResidentDocument,
+  ResidentDocumentType,
   TenantAccount,
   UnpaidHouseBill,
   WargaProfile,
-} from '../../types'
+} from "../../types";
 
-const qrisImage = '/qris.jpeg'
+const qrisImage = "/qris.jpeg";
 
 type PanelTab =
-  | 'overview'
-  | 'bills'
-  | 'expenses'
-  | 'profile'
-  | 'review'
-  | 'funds'
-  | 'income'
-  | 'arrears'
-  | 'verification'
-  | 'ronda'
+  | "overview"
+  | "bills"
+  | "expenses"
+  | "profile"
+  | "review"
+  | "funds"
+  | "income"
+  | "arrears"
+  | "verification"
+  | "ronda";
 
 interface WorkspaceProps {
-  tab: PanelTab
-  onFinanceChange?: () => Promise<void>
+  tab: PanelTab;
+  onFinanceChange?: () => Promise<void>;
+  onResidentDocumentReviewed?: () => Promise<void>;
 }
 
-export function WargaWorkspace({ tab, onFinanceChange = async () => {} }: WorkspaceProps) {
-  if (tab === 'expenses') {
-    return <ReadonlyExpensePanel endpoint="/api/public/expenses" />
+export function WargaWorkspace({
+  tab,
+  onFinanceChange = async () => {},
+}: WorkspaceProps) {
+  if (tab === "expenses") {
+    return <ReadonlyExpensePanel endpoint="/api/public/expenses" />;
   }
-  if (tab === 'profile') {
-    return <WargaProfilePanel />
+  if (tab === "profile") {
+    return <WargaProfilePanel />;
   }
-  return <WargaBillsPanel onFinanceChange={onFinanceChange} showPaymentMethods={tab === 'bills'} />
+  return (
+    <WargaBillsPanel
+      onFinanceChange={onFinanceChange}
+      showPaymentMethods={tab === "bills"}
+    />
+  );
 }
 
-export function BendaharaWorkspace({ tab, onFinanceChange = async () => {} }: WorkspaceProps) {
-  if (tab === 'review') return <PaymentReviewPanel onFinanceChange={onFinanceChange} />
-  if (tab === 'funds') return <FundsPanel onFinanceChange={onFinanceChange} />
-  if (tab === 'expenses') return <BendaharaExpensePanel onFinanceChange={onFinanceChange} />
-  if (tab === 'income') return <IncomePanel onFinanceChange={onFinanceChange} />
-  return null
+export function BendaharaWorkspace({
+  tab,
+  onFinanceChange = async () => {},
+}: WorkspaceProps) {
+  if (tab === "review")
+    return <PaymentReviewPanel onFinanceChange={onFinanceChange} />;
+  if (tab === "funds") return <FundsPanel onFinanceChange={onFinanceChange} />;
+  if (tab === "expenses")
+    return <BendaharaExpensePanel onFinanceChange={onFinanceChange} />;
+  if (tab === "income")
+    return <IncomePanel onFinanceChange={onFinanceChange} />;
+  return null;
 }
 
-export function KetuaWorkspace({ tab }: WorkspaceProps) {
-  if (tab === 'arrears') return <ArrearsPanel />
-  if (tab === 'expenses') return <ReadonlyExpensePanel endpoint="/api/ketua/expenses" />
-  if (tab === 'verification') return <VerificationPanel />
+export function KetuaWorkspace({
+  tab,
+  onResidentDocumentReviewed,
+}: WorkspaceProps) {
+  if (tab === "arrears")
+    return (
+      <ArrearsPanel onResidentDocumentReviewed={onResidentDocumentReviewed} />
+    );
+  if (tab === "expenses")
+    return <ReadonlyExpensePanel endpoint="/api/ketua/expenses" />;
+  if (tab === "verification") return <VerificationPanel />;
   return (
     <div className="workspace-stack">
       <ArrearsPanel compact />
       <VerificationPanel compact />
     </div>
-  )
+  );
 }
 
 function WargaBillsPanel({
   onFinanceChange,
   showPaymentMethods,
 }: {
-  onFinanceChange: () => Promise<void>
-  showPaymentMethods: boolean
+  onFinanceChange: () => Promise<void>;
+  showPaymentMethods: boolean;
 }) {
-  const billsResource = useResource<Bill[]>('/api/warga/bills')
-  const paymentsResource = useResource<Payment[]>('/api/warga/payments')
-  const [billId, setBillId] = useState('')
-  const [notes, setNotes] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [uploadProgress, setUploadProgress] = useState<string | null>(null)
-  const [qrisDownloadError, setQrisDownloadError] = useState<string | null>(null)
-  const [qrisDownloadSuccess, setQrisDownloadSuccess] = useState<string | null>(null)
-  const [downloadingQris, setDownloadingQris] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const billsResource = useResource<Bill[]>("/api/warga/bills");
+  const paymentsResource = useResource<Payment[]>("/api/warga/payments");
+  const [billId, setBillId] = useState("");
+  const [notes, setNotes] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [qrisDownloadError, setQrisDownloadError] = useState<string | null>(
+    null,
+  );
+  const [qrisDownloadSuccess, setQrisDownloadSuccess] = useState<string | null>(
+    null,
+  );
+  const [downloadingQris, setDownloadingQris] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const bills = billsResource.data ?? []
-  const unpaidBills = bills.filter((bill) => bill.status === 'UNPAID')
-  const selectedBill = unpaidBills.find((bill) => String(bill.id) === billId) ?? unpaidBills[0]
+  const bills = billsResource.data ?? [];
+  const unpaidBills = bills.filter((bill) => bill.status === "UNPAID");
+  const selectedBill =
+    unpaidBills.find((bill) => String(bill.id) === billId) ?? unpaidBills[0];
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
+    const file = event.target.files?.[0];
     if (!file) {
-      setSelectedFile(null)
-      if (previewUrl) URL.revokeObjectURL(previewUrl)
-      setPreviewUrl(null)
-      return
+      setSelectedFile(null);
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(null);
+      return;
     }
 
-    if (!file.type.startsWith('image/')) {
-      setError('Hanya berkas gambar (JPG, PNG, WebP) yang diperbolehkan.')
-      return
+    if (!file.type.startsWith("image/")) {
+      setError("Hanya berkas gambar (JPG, PNG, WebP) yang diperbolehkan.");
+      return;
     }
 
-    if (previewUrl) URL.revokeObjectURL(previewUrl)
-    setSelectedFile(file)
-    setPreviewUrl(URL.createObjectURL(file))
-    setError(null)
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
+    setError(null);
   }
 
   function clearSelectedFile() {
-    setSelectedFile(null)
-    if (previewUrl) URL.revokeObjectURL(previewUrl)
-    setPreviewUrl(null)
-    if (fileInputRef.current) fileInputRef.current.value = ''
+    setSelectedFile(null);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   async function submitPayment(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!selectedBill) return
+    event.preventDefault();
+    if (!selectedBill) return;
     if (!selectedFile) {
-      setError('Silakan pilih foto / tangkapan layar bukti transfer.')
-      return
+      setError("Silakan pilih foto / tangkapan layar bukti transfer.");
+      return;
     }
 
-    const amountPaid = Number(selectedBill.amountDue)
+    const amountPaid = Number(selectedBill.amountDue);
     if (!Number.isSafeInteger(amountPaid) || amountPaid <= 0) {
-      setError('Nominal tagihan tidak dapat diproses dengan aman. Hubungi bendahara.')
-      return
+      setError(
+        "Nominal tagihan tidak dapat diproses dengan aman. Hubungi bendahara.",
+      );
+      return;
     }
 
-    setSubmitting(true)
-    setError(null)
-    setSuccess(null)
-    setUploadProgress('Mengompresi & mengunggah bukti...')
+    setSubmitting(true);
+    setError(null);
+    setSuccess(null);
+    setUploadProgress("Mengompresi & mengunggah bukti...");
 
     try {
-      const storagePath = await uploadPaymentProof(selectedFile)
+      const storagePath = await uploadPaymentProof(selectedFile);
 
-      setUploadProgress('Mengirim pengajuan...')
-      await api('/api/warga/payments', {
-        method: 'POST',
+      setUploadProgress("Mengirim pengajuan...");
+      await api("/api/warga/payments", {
+        method: "POST",
         body: jsonBody({
           billId: selectedBill.id,
           amountPaid,
           proofUrl: storagePath,
           ...(notes.trim() ? { notes: notes.trim() } : {}),
         }),
-      })
-      setSuccess('Pengajuan terkirim. Foto bukti transfer berhasil diunggah dan menunggu verifikasi bendahara.')
-      clearSelectedFile()
-      setNotes('')
-      await Promise.all([billsResource.reload(), paymentsResource.reload(), onFinanceChange()])
+      });
+      setSuccess(
+        "Pengajuan terkirim. Foto bukti transfer berhasil diunggah dan menunggu verifikasi bendahara.",
+      );
+      clearSelectedFile();
+      setNotes("");
+      await Promise.all([
+        billsResource.reload(),
+        paymentsResource.reload(),
+        onFinanceChange(),
+      ]);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Pengajuan pembayaran gagal.')
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Pengajuan pembayaran gagal.",
+      );
     } finally {
-      setSubmitting(false)
-      setUploadProgress(null)
+      setSubmitting(false);
+      setUploadProgress(null);
     }
   }
 
   async function handleQrisDownload() {
-    setDownloadingQris(true)
-    setQrisDownloadError(null)
-    setQrisDownloadSuccess(null)
+    setDownloadingQris(true);
+    setQrisDownloadError(null);
+    setQrisDownloadSuccess(null);
     try {
-      await downloadFile(new URL(qrisImage, window.location.href).toString(), 'QRIS-KasKita.jpeg')
-      setQrisDownloadSuccess('Unduhan QRIS dimulai. Periksa folder Download di perangkat Anda.')
+      await downloadFile(
+        new URL(qrisImage, window.location.href).toString(),
+        "QRIS-KasKita.jpeg",
+      );
+      setQrisDownloadSuccess(
+        "Unduhan QRIS dimulai. Periksa folder Download di perangkat Anda.",
+      );
     } catch (reason) {
-      setQrisDownloadError(reason instanceof Error ? reason.message : 'Unduh QRIS gagal.')
+      setQrisDownloadError(
+        reason instanceof Error ? reason.message : "Unduh QRIS gagal.",
+      );
     } finally {
-      setDownloadingQris(false)
+      setDownloadingQris(false);
     }
   }
 
@@ -228,31 +296,41 @@ function WargaBillsPanel({
           action={<span className="tiny-count">{bills.length} tagihan</span>}
         />
         {billsResource.error && <Notice>{billsResource.error}</Notice>}
-        {billsResource.loading && !billsResource.data ? <LoadingState /> : (
-          bills.length === 0
-            ? <EmptyState title="Belum ada tagihan" description="Tagihan dari bendahara akan muncul di sini." />
-            : <div className="bill-list">
-              {bills.map((bill) => (
-                <article className="bill-row" key={bill.id}>
-                  <span className={`bill-icon ${bill.status === 'PAID' ? 'bill-icon-paid' : ''}`}>
-                    <Wallet size={19} />
+        {billsResource.loading && !billsResource.data ? (
+          <LoadingState />
+        ) : bills.length === 0 ? (
+          <EmptyState
+            title="Belum ada tagihan"
+            description="Tagihan dari bendahara akan muncul di sini."
+          />
+        ) : (
+          <div className="bill-list">
+            {bills.map((bill) => (
+              <article className="bill-row" key={bill.id}>
+                <span
+                  className={`bill-icon ${bill.status === "PAID" ? "bill-icon-paid" : ""}`}
+                >
+                  <Wallet size={19} />
+                </span>
+                <div className="bill-main">
+                  <strong>{bill.fundName}</strong>
+                  <span>
+                    {bill.periodKey} ·{" "}
+                    {bill.fundType === "EVENT" ? "Kegiatan" : "Iuran rutin"}
                   </span>
-                  <div className="bill-main">
-                    <strong>{bill.fundName}</strong>
-                    <span>{bill.periodKey} · {bill.fundType === 'EVENT' ? 'Kegiatan' : 'Iuran rutin'}</span>
-                    {bill.dueDate && (
-                      <small className="due-date-label">
-                        Batas bayar: <b>{formatDate(bill.dueDate)}</b>
-                      </small>
-                    )}
-                  </div>
-                  <div className="bill-amount">
-                    <strong>{formatCurrency(bill.amountDue)}</strong>
-                    <StatusBadge status={bill.status} />
-                  </div>
-                </article>
-              ))}
-            </div>
+                  {bill.dueDate && (
+                    <small className="due-date-label">
+                      Batas bayar: <b>{formatDate(bill.dueDate)}</b>
+                    </small>
+                  )}
+                </div>
+                <div className="bill-amount">
+                  <strong>{formatCurrency(bill.amountDue)}</strong>
+                  <StatusBadge status={bill.status} />
+                </div>
+              </article>
+            ))}
+          </div>
         )}
       </Card>
 
@@ -267,14 +345,23 @@ function WargaBillsPanel({
               <span className="payment-method-number">01</span>
               <div>
                 <strong>Tunai ke Bendahara</strong>
-                <p>Serahkan uang sesuai nominal tagihan kepada Bendahara. Bendahara akan mencatat pelunasan; status berubah menjadi lunas setelah dicatat.</p>
+                <p>
+                  Serahkan uang sesuai nominal tagihan kepada Bendahara atau
+                  perwakilan pengurus yang ditunjuk. Status tagihan akan berubah
+                  menjadi lunas setelah pembayaran diterima dan dicatat oleh
+                  pengurus.
+                </p>
               </div>
             </article>
             <article className="payment-method-item">
               <span className="payment-method-number">02</span>
               <div>
                 <strong>Via QRIS</strong>
-                <p>Pindai QRIS dan bayar sesuai nominal tagihan. Setelah itu, pilih tagihan di bagian Ajukan pembayaran dan unggah bukti transaksi. Tagihan lunas setelah disetujui Bendahara.</p>
+                <p>
+                  Pindai QRIS dan bayar sesuai nominal tagihan. Setelah itu,
+                  pilih tagihan di bagian Ajukan pembayaran dan unggah bukti
+                  transaksi. Tagihan lunas setelah disetujui Bendahara.
+                </p>
               </div>
             </article>
           </div>
@@ -285,7 +372,7 @@ function WargaBillsPanel({
         <SectionTitle
           title="Pembayaran via QRIS"
           description="Pindai QRIS ini untuk membayar tagihan. Unggah bukti transfer setelah pembayaran berhasil."
-          action={(
+          action={
             <Button
               type="button"
               variant="secondary"
@@ -293,12 +380,15 @@ function WargaBillsPanel({
               onClick={() => void handleQrisDownload()}
               disabled={downloadingQris}
             >
-              <Download size={14} /> {downloadingQris ? 'Mengunduh...' : 'Unduh QRIS'}
+              <Download size={14} />{" "}
+              {downloadingQris ? "Mengunduh..." : "Unduh QRIS"}
             </Button>
-          )}
+          }
         />
         {qrisDownloadError && <Notice>{qrisDownloadError}</Notice>}
-        {qrisDownloadSuccess && <Notice variant="success">{qrisDownloadSuccess}</Notice>}
+        {qrisDownloadSuccess && (
+          <Notice variant="success">{qrisDownloadSuccess}</Notice>
+        )}
         <div className="qris-payment-frame">
           <img
             src={qrisImage}
@@ -320,7 +410,7 @@ function WargaBillsPanel({
             <label className="field">
               <span>Pilih tagihan</span>
               <select
-                value={selectedBill ? String(selectedBill.id) : ''}
+                value={selectedBill ? String(selectedBill.id) : ""}
                 onChange={(event) => setBillId(event.target.value)}
                 required
               >
@@ -333,43 +423,74 @@ function WargaBillsPanel({
             </label>
             <label className="field">
               <span>Nominal tagihan</span>
-              <input value={selectedBill ? formatCurrency(selectedBill.amountDue) : ''} readOnly />
+              <input
+                value={
+                  selectedBill ? formatCurrency(selectedBill.amountDue) : ""
+                }
+                readOnly
+              />
             </label>
             <div className="field field-wide">
               <span>Foto / Tangkapan layar bukti transfer</span>
               <div className="proof-upload-zone">
                 {!selectedFile ? (
                   <div>
-                    <label className="button button-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                    <label
+                      className="button button-secondary"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        cursor: "pointer",
+                      }}
+                    >
                       <Upload size={16} /> Pilih foto bukti transfer
                       <input
                         ref={fileInputRef}
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
-                        style={{ display: 'none' }}
+                        style={{ display: "none" }}
                         onChange={handleFileChange}
                         disabled={submitting}
                       />
                     </label>
-                    <p style={{ margin: '6px 0 0', fontSize: '11px', color: '#6d7d74' }}>
-                      Format JPG, PNG, atau WebP. Otomatis dikompresi menjadi WebP hemat kuota.
+                    <p
+                      style={{
+                        margin: "6px 0 0",
+                        fontSize: "11px",
+                        color: "#6d7d74",
+                      }}
+                    >
+                      Format JPG, PNG, atau WebP. Otomatis dikompresi menjadi
+                      WebP hemat kuota.
                     </p>
                   </div>
                 ) : (
                   <div className="proof-preview-wrapper">
                     {previewUrl && (
-                      <img src={previewUrl} alt="Pratinjau bukti transfer" className="proof-preview-img" />
+                      <img
+                        src={previewUrl}
+                        alt="Pratinjau bukti transfer"
+                        className="proof-preview-img"
+                      />
                     )}
                     <div className="proof-preview-meta">
                       <strong>{selectedFile.name}</strong>
-                      <span>Ukuran asli: {(selectedFile.size / 1024).toFixed(0)} KB (akan dikompresi)</span>
+                      <span>
+                        Ukuran asli: {(selectedFile.size / 1024).toFixed(0)} KB
+                        (akan dikompresi)
+                      </span>
                       <Button
                         type="button"
                         variant="ghost"
                         className="button-small"
                         onClick={clearSelectedFile}
                         disabled={submitting}
-                        style={{ alignSelf: 'flex-start', marginTop: '4px', color: '#a2483e' }}
+                        style={{
+                          alignSelf: "flex-start",
+                          marginTop: "4px",
+                          color: "#a2483e",
+                        }}
                       >
                         <X size={13} /> Ganti foto
                       </Button>
@@ -379,7 +500,9 @@ function WargaBillsPanel({
               </div>
             </div>
             <label className="field field-wide">
-              <span>Catatan <small>(opsional)</small></span>
+              <span>
+                Catatan <small>(opsional)</small>
+              </span>
               <input
                 maxLength={255}
                 placeholder="Contoh: transfer tanggal 22 November"
@@ -389,81 +512,115 @@ function WargaBillsPanel({
             </label>
             <div className="field-wide form-actions">
               <Button type="submit" disabled={submitting || !selectedBill}>
-                {submitting ? (uploadProgress ?? 'Mengirim...') : 'Kirim pengajuan'}
+                {submitting
+                  ? (uploadProgress ?? "Mengirim...")
+                  : "Kirim pengajuan"}
                 <ArrowUpRight size={17} />
               </Button>
-              <span className="form-footnote">Saldo resmi berubah setelah disetujui bendahara.</span>
+              <span className="form-footnote">
+                Saldo resmi berubah setelah disetujui bendahara.
+              </span>
             </div>
           </form>
         </Card>
       )}
 
       <Card>
-        <SectionTitle title="Riwayat pembayaran" description="Status pengajuan dan pembayaran rumah Anda." />
+        <SectionTitle
+          title="Riwayat pembayaran"
+          description="Status pengajuan dan pembayaran rumah Anda."
+        />
         {paymentsResource.error && <Notice>{paymentsResource.error}</Notice>}
-        {paymentsResource.loading && !paymentsResource.data ? <LoadingState /> : (
-          !paymentsResource.data?.length
-            ? <EmptyState title="Belum ada riwayat" description="Pembayaran yang Anda ajukan akan tercatat di sini." />
-            : <div className="activity-list">
-              {paymentsResource.data.map((payment) => (
-                <article className="activity-row" key={payment.id}>
-                  <span className={`activity-icon ${payment.status === 'APPROVED' ? 'activity-approved' : payment.status === 'REJECTED' ? 'activity-rejected' : 'activity-pending'}`}>
-                    {payment.status === 'APPROVED' ? <Check size={17} /> : payment.status === 'REJECTED' ? <X size={17} /> : <RefreshCw size={17} />}
+        {paymentsResource.loading && !paymentsResource.data ? (
+          <LoadingState />
+        ) : !paymentsResource.data?.length ? (
+          <EmptyState
+            title="Belum ada riwayat"
+            description="Pembayaran yang Anda ajukan akan tercatat di sini."
+          />
+        ) : (
+          <div className="activity-list">
+            {paymentsResource.data.map((payment) => (
+              <article className="activity-row" key={payment.id}>
+                <span
+                  className={`activity-icon ${payment.status === "APPROVED" ? "activity-approved" : payment.status === "REJECTED" ? "activity-rejected" : "activity-pending"}`}
+                >
+                  {payment.status === "APPROVED" ? (
+                    <Check size={17} />
+                  ) : payment.status === "REJECTED" ? (
+                    <X size={17} />
+                  ) : (
+                    <RefreshCw size={17} />
+                  )}
+                </span>
+                <div className="activity-main">
+                  <strong>{payment.fundName}</strong>
+                  <span>
+                    {payment.createdAt
+                      ? formatDate(payment.createdAt)
+                      : "Pembayaran"}
                   </span>
-                  <div className="activity-main">
-                    <strong>{payment.fundName}</strong>
-                    <span>{payment.createdAt ? formatDate(payment.createdAt) : 'Pembayaran'}</span>
-                    {payment.rejectReason && <small className="reject-note">Alasan: {payment.rejectReason}</small>}
-                  </div>
-                  <div className="activity-amount">
-                    <strong>{formatCurrency(payment.amountPaid)}</strong>
-                    <StatusBadge status={payment.status} />
-                    {payment.status === 'APPROVED' && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="button-small"
-                        onClick={() => {
-                          const periodKey = bills.find((bill) => bill.id === payment.billId)?.periodKey
-                          printPaymentReceipt(payment, periodKey)
-                        }}
-                      >
-                        <Printer size={14} /> Kwitansi
-                      </Button>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
+                  {payment.rejectReason && (
+                    <small className="reject-note">
+                      Alasan: {payment.rejectReason}
+                    </small>
+                  )}
+                </div>
+                <div className="activity-amount">
+                  <strong>{formatCurrency(payment.amountPaid)}</strong>
+                  <StatusBadge status={payment.status} />
+                  {payment.status === "APPROVED" && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="button-small"
+                      onClick={() => {
+                        const periodKey = bills.find(
+                          (bill) => bill.id === payment.billId,
+                        )?.periodKey;
+                        printPaymentReceipt(payment, periodKey);
+                      }}
+                    >
+                      <Printer size={14} /> Kwitansi
+                    </Button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
         )}
       </Card>
     </div>
-  )
+  );
 }
 
 function WargaProfilePanel() {
-  const profileResource = useResource<WargaProfile>('/api/warga/profile')
-  const { user, refreshUser, changePassword } = useAuth()
-  const canUpdate = Boolean(user?.menus.some((menu) => menu.key === 'profile' && menu.canUpdate))
+  const profileResource = useResource<WargaProfile>("/api/warga/profile");
+  const { user, refreshUser, changePassword } = useAuth();
+  const canUpdate = Boolean(
+    user?.menus.some((menu) => menu.key === "profile" && menu.canUpdate),
+  );
 
   if (profileResource.loading && !profileResource.data) {
     return (
       <Card>
         <LoadingState label="Memuat profil warga..." />
       </Card>
-    )
+    );
   }
 
   if (profileResource.error || !profileResource.data) {
     return (
       <Card>
-        <Notice>{profileResource.error ?? 'Profil warga tidak ditemukan.'}</Notice>
+        <Notice>
+          {profileResource.error ?? "Profil warga tidak ditemukan."}
+        </Notice>
       </Card>
-    )
+    );
   }
 
-  const profile = profileResource.data
-  const profileKey = `${profile.residentType}|${profile.fullName}|${profile.headName}|${profile.occupancyStatus}|${profile.phone ?? ''}`
+  const profile = profileResource.data;
+  const profileKey = `${profile.residentType}|${profile.fullName}|${profile.headName}|${profile.occupancyStatus}|${profile.phone ?? ""}|${profile.phoneMasked ?? ""}`;
 
   return (
     <WargaProfileContent
@@ -471,11 +628,11 @@ function WargaProfilePanel() {
       profile={profile}
       canUpdate={canUpdate}
       onProfileSaved={async () => {
-        await Promise.all([profileResource.reload(), refreshUser()])
+        await Promise.all([profileResource.reload(), refreshUser()]);
       }}
       onChangePassword={changePassword}
     />
-  )
+  );
 }
 
 function WargaProfileContent({
@@ -484,89 +641,98 @@ function WargaProfileContent({
   onProfileSaved,
   onChangePassword,
 }: {
-  profile: WargaProfile
-  canUpdate: boolean
-  onProfileSaved: () => Promise<void>
-  onChangePassword: (password: string) => Promise<void>
+  profile: WargaProfile;
+  canUpdate: boolean;
+  onProfileSaved: () => Promise<void>;
+  onChangePassword: (password: string) => Promise<void>;
 }) {
-  const editProfileDialog = useRef<HTMLDialogElement>(null)
-  const [fullName, setFullName] = useState(profile.fullName)
-  const [headName, setHeadName] = useState(profile.headName)
-  const [occupancyStatus, setOccupancyStatus] = useState<HouseOccupancyStatus>(profile.occupancyStatus)
-  const [ownerPhone, setOwnerPhone] = useState(profile.ownerPhone ?? '')
-  const [phone, setPhone] = useState(profile.phone ?? '')
-  const [savingProfile, setSavingProfile] = useState(false)
-  const [profileError, setProfileError] = useState<string | null>(null)
-  const [profileSuccess, setProfileSuccess] = useState<string | null>(null)
+  const editProfileDialog = useRef<HTMLDialogElement>(null);
+  const [fullName, setFullName] = useState(profile.fullName);
+  const [headName, setHeadName] = useState(profile.headName);
+  const [occupancyStatus, setOccupancyStatus] = useState<HouseOccupancyStatus>(
+    profile.occupancyStatus,
+  );
+  const [ownerPhone, setOwnerPhone] = useState(profile.ownerPhone ?? "");
+  const [phone, setPhone] = useState(profile.phone ?? "");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
 
   function openEditProfileModal() {
-    setFullName(profile.fullName)
-    setHeadName(profile.headName)
-    setOccupancyStatus(profile.occupancyStatus)
-    setOwnerPhone(profile.ownerPhone ?? '')
-    setPhone(profile.phone ?? '')
-    setProfileError(null)
-    editProfileDialog.current?.showModal()
+    setFullName(profile.fullName);
+    setHeadName(profile.headName);
+    setOccupancyStatus(profile.occupancyStatus);
+    setOwnerPhone(profile.ownerPhone ?? "");
+    setPhone(profile.phone ?? "");
+    setProfileError(null);
+    editProfileDialog.current?.showModal();
   }
 
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [showNewPassword, setShowNewPassword] = useState(false)
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
-  const [savingPassword, setSavingPassword] = useState(false)
-  const [passwordError, setPasswordError] = useState<string | null>(null)
-  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null)
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
 
   async function submitProfile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSavingProfile(true)
-    setProfileError(null)
-    setProfileSuccess(null)
+    event.preventDefault();
+    setSavingProfile(true);
+    setProfileError(null);
+    setProfileSuccess(null);
     try {
-      await api('/api/warga/profile', {
-        method: 'PUT',
+      await api("/api/warga/profile", {
+        method: "PUT",
         body: jsonBody({
           fullName: fullName.trim(),
           headName: headName.trim(),
           occupancyStatus,
-          ownerPhone: occupancyStatus === 'RENTED' ? ownerPhone.trim() || null : null,
+          ownerPhone:
+            occupancyStatus === "RENTED" ? ownerPhone.trim() || null : null,
           phone: phone.trim() || null,
         }),
-      })
-      await onProfileSaved()
-      editProfileDialog.current?.close()
-      setProfileSuccess(profile.residentType === 'TENANT'
-        ? 'Nama akun penyewa berhasil diperbarui.'
-        : 'Profil dan data hunian berhasil diperbarui.')
+      });
+      await onProfileSaved();
+      editProfileDialog.current?.close();
+      setProfileSuccess(
+        profile.residentType === "TENANT"
+          ? "Nama akun penyewa berhasil diperbarui."
+          : "Profil dan data hunian berhasil diperbarui.",
+      );
     } catch (reason) {
-      setProfileError(reason instanceof Error ? reason.message : 'Profil gagal diperbarui.')
+      setProfileError(
+        reason instanceof Error ? reason.message : "Profil gagal diperbarui.",
+      );
     } finally {
-      setSavingProfile(false)
+      setSavingProfile(false);
     }
   }
 
   async function submitPassword(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setPasswordError(null)
-    setPasswordSuccess(null)
+    event.preventDefault();
+    setPasswordError(null);
+    setPasswordSuccess(null);
     if (newPassword !== confirmPassword) {
-      setPasswordError('Konfirmasi password baru belum sama.')
-      return
+      setPasswordError("Konfirmasi password baru belum sama.");
+      return;
     }
     if (newPassword.length < 6) {
-      setPasswordError('Password baru minimal 6 karakter.')
-      return
+      setPasswordError("Password baru minimal 6 karakter.");
+      return;
     }
-    setSavingPassword(true)
+    setSavingPassword(true);
     try {
-      await onChangePassword(newPassword)
-      setNewPassword('')
-      setConfirmPassword('')
-      setPasswordSuccess('Password akun berhasil diperbarui.')
+      await onChangePassword(newPassword);
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordSuccess("Password akun berhasil diperbarui.");
     } catch (reason) {
-      setPasswordError(reason instanceof Error ? reason.message : 'Password gagal diperbarui.')
+      setPasswordError(
+        reason instanceof Error ? reason.message : "Password gagal diperbarui.",
+      );
     } finally {
-      setSavingPassword(false)
+      setSavingPassword(false);
     }
   }
 
@@ -575,10 +741,12 @@ function WargaProfileContent({
       <Card>
         <SectionTitle
           title="Informasi rumah & akun"
-          description={profile.residentType === 'TENANT'
-            ? 'Informasi rumah kontrakan yang terhubung dengan akun penyewa Anda.'
-            : 'Identitas unit rumah yang terhubung dengan akun Anda.'}
-          action={(
+          description={
+            profile.residentType === "TENANT"
+              ? "Informasi rumah kontrakan yang terhubung dengan akun penyewa Anda."
+              : "Identitas unit rumah yang terhubung dengan akun Anda."
+          }
+          action={
             <div className="arrears-heading-actions">
               <span className="tiny-count">Rumah {profile.houseCode}</span>
               {canUpdate && (
@@ -592,28 +760,35 @@ function WargaProfileContent({
                 </Button>
               )}
             </div>
-          )}
+          }
         />
         {profileSuccess && <Notice variant="success">{profileSuccess}</Notice>}
         <div className="arrears-row">
           <span className="house-avatar">{profile.houseCode.slice(0, 1)}</span>
           <div className="arrears-house">
-            <strong>{profile.houseCode} · {profile.headName}</strong>
+            <strong>
+              {profile.houseCode} · {profile.headName}
+            </strong>
             <span>
-              {profile.residentType === 'TENANT' ? 'Akun penyewa' : 'Akun pemilik'}: {profile.fullName}
-              {' · '}Blok {profile.blockCode} No. {profile.houseNumber} · Username: {profile.username}
+              {profile.residentType === "TENANT"
+                ? "Akun penyewa"
+                : "Akun pemilik"}
+              : {profile.fullName}
+              {" · "}Blok {profile.blockCode} No. {profile.houseNumber} ·
+              Username: {profile.username}
             </span>
             <span className="house-occupancy-label">
-              {profile.residentType === 'TENANT'
-                ? 'Penghuni penyewa'
-                : profile.occupancyStatus === 'RENTED'
-                  ? `Dikontrakan${profile.ownerPhone ? ` · Pemilik: ${profile.ownerPhone}` : ''}`
-                : profile.occupancyStatus === 'VACANT'
-                  ? 'Belum dihuni'
-                  : 'Dihuni pemilik'}
-              {profile.residentType === 'OWNER' && (profile.phone || profile.phoneMasked)
-                ? ` · Telp/WA: ${profile.phone ?? `${profile.phoneMasked} (Terenkripsi)`}`
-                : ''}
+              {profile.residentType === "TENANT"
+                ? "Penghuni penyewa"
+                : profile.occupancyStatus === "RENTED"
+                  ? `Dikontrakan${profile.ownerPhone ? ` · Pemilik: ${profile.ownerPhone}` : ""}`
+                  : profile.occupancyStatus === "VACANT"
+                    ? "Belum dihuni"
+                    : "Dihuni pemilik"}
+              {profile.residentType === "OWNER" &&
+              (profile.phone || profile.phoneMasked)
+                ? ` · Telp/WA: ${profile.phone ?? profile.phoneMasked}`
+                : ""}
             </span>
           </div>
           <div className="arrears-count">
@@ -622,57 +797,21 @@ function WargaProfileContent({
         </div>
       </Card>
 
-      {profile.residentType === 'OWNER' && <Card>
-        <SectionTitle
-          title="Status Berkas Administrasi (KTP & KK)"
-          description="Verifikasi berkas kependudukan resmi oleh Sekretaris lingkungan."
-        />
-        <div className="warga-doc-grid">
-          <div className={`warga-doc-item ${profile.ktpVerified ? 'warga-doc-item-verified' : ''}`}>
-            <span className="warga-doc-icon">
-              {profile.ktpVerified ? <FileCheck2 size={20} /> : <FileText size={20} />}
-            </span>
-            <div className="warga-doc-info">
-              <strong>KTP (Kartu Tanda Penduduk)</strong>
-              <span style={{ color: profile.ktpVerified ? '#15803d' : '#b45309' }}>
-                {profile.ktpVerified ? '✓ Sudah Diserahkan & Diverifikasi Sekretaris' : '⏳ Belum Diserahkan ke Sekretaris'}
-              </span>
-            </div>
-          </div>
+      <ResidentDocumentsPanel profile={profile} />
 
-          <div className={`warga-doc-item ${profile.kkVerified ? 'warga-doc-item-verified' : ''}`}>
-            <span className="warga-doc-icon">
-              {profile.kkVerified ? <FileCheck2 size={20} /> : <FileText size={20} />}
-            </span>
-            <div className="warga-doc-info">
-              <strong>Kartu Keluarga (KK)</strong>
-              <span style={{ color: profile.kkVerified ? '#15803d' : '#b45309' }}>
-                {profile.kkVerified ? '✓ Sudah Diserahkan & Diverifikasi Sekretaris' : '⏳ Belum Diserahkan ke Sekretaris'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {(!profile.ktpVerified || !profile.kkVerified) && (
-          <div style={{ fontSize: '12px', color: '#713f12', marginTop: '12px', background: '#fefce8', padding: '9px 12px', borderRadius: '8px', border: '1px solid #fef08a' }}>
-            ℹ️ <b>Perhatian:</b> Berkas kependudukan Anda belum lengkap. Silakan serahkan fotokopi atau tunjukkan berkas KTP & Kartu Keluarga (KK) kepada Sekretaris atau pengurus blok.
-          </div>
-        )}
-
-        {profile.occupancyStatus === 'RENTED' && (
-          <div style={{ fontSize: '12px', color: '#1e3a8a', marginTop: '12px', background: '#eff6ff', padding: '10px 14px', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
-            📌 <b>Catatan Khusus Rumah Kontrakan:</b> Karena rumah berstatus dikontrakan, berkas KTP dan KK yang harus dilampirkan/diserahkan ke Sekretaris masing-masing <b>2 berkas</b> (1 berkas milik Pemilik Rumah dan 1 berkas milik Warga yang Mengontrak).
-          </div>
-        )}
-      </Card>}
-
-      <dialog className="rbac-modal" ref={editProfileDialog} aria-labelledby="warga-profile-modal-title">
+      <dialog
+        className="rbac-modal"
+        ref={editProfileDialog}
+        aria-labelledby="warga-profile-modal-title"
+      >
         <div className="rbac-modal-head">
           <div>
             <h2 id="warga-profile-modal-title">Perbarui data profil</h2>
-            <p>{profile.residentType === 'TENANT'
-              ? 'Perbarui nama yang digunakan untuk akun penyewa.'
-              : 'Sesuaikan nama akun, kepala warga, status hunian, atau nomor kontak.'}</p>
+            <p>
+              {profile.residentType === "TENANT"
+                ? "Perbarui nama yang digunakan untuk akun penyewa."
+                : "Sesuaikan nama akun, kepala warga, status hunian, atau nomor kontak."}
+            </p>
           </div>
           <button
             className="rbac-modal-close"
@@ -685,7 +824,10 @@ function WargaProfileContent({
           </button>
         </div>
 
-        <form className="rbac-create-form" onSubmit={(event) => void submitProfile(event)}>
+        <form
+          className="rbac-create-form"
+          onSubmit={(event) => void submitProfile(event)}
+        >
           {profileError && <Notice>{profileError}</Notice>}
           <div className="rbac-create-grid">
             <label className="field">
@@ -706,58 +848,88 @@ function WargaProfileContent({
                 required
               />
             </label>
-            {profile.residentType === 'OWNER' && <label className="field field-wide">
-              <span>Nama kepala warga</span>
-              <input
-                maxLength={120}
-                value={headName}
-                onChange={(event) => setHeadName(event.target.value)}
-                disabled={!canUpdate || savingProfile}
-                required
-              />
-            </label>}
-            {profile.residentType === 'OWNER' && <label className="field">
-              <span>Status hunian</span>
-              <select
-                value={occupancyStatus}
-                onChange={(event) => setOccupancyStatus(event.target.value as HouseOccupancyStatus)}
-                disabled={!canUpdate || savingProfile}
-              >
-                <option value="OWNER_OCCUPIED">Dihuni pemilik</option>
-                <option value="RENTED">Dikontrakan</option>
-                <option value="VACANT">Belum dihuni</option>
-              </select>
-            </label>}
-            {profile.residentType === 'OWNER' && <label className="field">
-              <span>No. WhatsApp / Telepon <small>(opsional)</small></span>
-              <input
-                type="tel"
-                maxLength={30}
-                placeholder="Contoh: 0812-3456-7890"
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-                disabled={!canUpdate || savingProfile}
-              />
-            </label>}
-            {profile.residentType === 'OWNER' && occupancyStatus === 'RENTED' && (
+            {profile.residentType === "OWNER" && (
               <label className="field field-wide">
-                <span>Nomor HP / WhatsApp Pemilik Rumah <small>(Yang Mengontrakkan)</small> <span style={{ color: '#dc2626' }}>*</span></span>
+                <span>Nama kepala warga</span>
+                <input
+                  maxLength={120}
+                  value={headName}
+                  onChange={(event) => setHeadName(event.target.value)}
+                  disabled={!canUpdate || savingProfile}
+                  required
+                />
+              </label>
+            )}
+            {profile.residentType === "OWNER" && (
+              <label className="field">
+                <span>Status hunian</span>
+                <select
+                  value={occupancyStatus}
+                  onChange={(event) =>
+                    setOccupancyStatus(
+                      event.target.value as HouseOccupancyStatus,
+                    )
+                  }
+                  disabled={!canUpdate || savingProfile}
+                >
+                  <option value="OWNER_OCCUPIED">Dihuni pemilik</option>
+                  <option value="RENTED">Dikontrakan</option>
+                  <option value="VACANT">Belum dihuni</option>
+                </select>
+              </label>
+            )}
+            {profile.residentType === "OWNER" && (
+              <label className="field">
+                <span>
+                  No. WhatsApp / Telepon <small>(opsional)</small>
+                </span>
                 <input
                   type="tel"
                   maxLength={30}
-                  placeholder="Contoh: 0812-3456-7890"
-                  value={ownerPhone}
-                  onChange={(event) => setOwnerPhone(event.target.value)}
+                  placeholder="Isi hanya jika ingin mengganti nomor"
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
                   disabled={!canUpdate || savingProfile}
-                  required={occupancyStatus === 'RENTED'}
                 />
-                <small>Diisi oleh penghuni / yang punya rumah agar pengurus lingkungan dapat menghubungi pemilik unit.</small>
+                {profile.phone == null && profile.phoneMasked && (
+                  <small>
+                    Nomor tersimpan disamarkan. Kosongkan jika tidak ingin
+                    menggantinya.
+                  </small>
+                )}
               </label>
             )}
+            {profile.residentType === "OWNER" &&
+              occupancyStatus === "RENTED" && (
+                <label className="field field-wide">
+                  <span>
+                    Nomor HP / WhatsApp Pemilik Rumah{" "}
+                    <small>(Yang Mengontrakkan)</small>{" "}
+                    <span style={{ color: "#dc2626" }}>*</span>
+                  </span>
+                  <input
+                    type="tel"
+                    maxLength={30}
+                    placeholder="Contoh: 0812-3456-7890"
+                    value={ownerPhone}
+                    onChange={(event) => setOwnerPhone(event.target.value)}
+                    disabled={!canUpdate || savingProfile}
+                    required={occupancyStatus === "RENTED"}
+                  />
+                  <small>
+                    Diisi oleh penghuni / yang punya rumah agar pengurus
+                    lingkungan dapat menghubungi pemilik unit.
+                  </small>
+                </label>
+              )}
           </div>
           <div className="form-actions">
-            <Button className="button-small" type="submit" disabled={!canUpdate || savingProfile}>
-              {savingProfile ? 'Menyimpan...' : 'Simpan profil'}
+            <Button
+              className="button-small"
+              type="submit"
+              disabled={!canUpdate || savingProfile}
+            >
+              {savingProfile ? "Menyimpan..." : "Simpan profil"}
             </Button>
             <Button
               className="button-small"
@@ -778,13 +950,15 @@ function WargaProfileContent({
           description="Ganti password atau PIN login Anda secara berkala."
         />
         {passwordError && <Notice>{passwordError}</Notice>}
-        {passwordSuccess && <Notice variant="success">{passwordSuccess}</Notice>}
+        {passwordSuccess && (
+          <Notice variant="success">{passwordSuccess}</Notice>
+        )}
         <form className="form-grid" onSubmit={submitPassword}>
           <label className="field">
             <span>Password baru (min. 6 karakter)</span>
             <span className="password-input">
               <input
-                type={showNewPassword ? 'text' : 'password'}
+                type={showNewPassword ? "text" : "password"}
                 autoComplete="new-password"
                 minLength={6}
                 maxLength={72}
@@ -796,7 +970,11 @@ function WargaProfileContent({
                 className="password-toggle"
                 type="button"
                 onClick={() => setShowNewPassword((shown) => !shown)}
-                aria-label={showNewPassword ? 'Sembunyikan password baru' : 'Tampilkan password baru'}
+                aria-label={
+                  showNewPassword
+                    ? "Sembunyikan password baru"
+                    : "Tampilkan password baru"
+                }
               >
                 {showNewPassword ? <Eye size={18} /> : <EyeOff size={18} />}
               </button>
@@ -806,7 +984,7 @@ function WargaProfileContent({
             <span>Ulangi password baru</span>
             <span className="password-input">
               <input
-                type={showConfirmPassword ? 'text' : 'password'}
+                type={showConfirmPassword ? "text" : "password"}
                 autoComplete="new-password"
                 minLength={6}
                 maxLength={72}
@@ -818,7 +996,11 @@ function WargaProfileContent({
                 className="password-toggle"
                 type="button"
                 onClick={() => setShowConfirmPassword((shown) => !shown)}
-                aria-label={showConfirmPassword ? 'Sembunyikan konfirmasi password baru' : 'Tampilkan konfirmasi password baru'}
+                aria-label={
+                  showConfirmPassword
+                    ? "Sembunyikan konfirmasi password baru"
+                    : "Tampilkan konfirmasi password baru"
+                }
               >
                 {showConfirmPassword ? <Eye size={18} /> : <EyeOff size={18} />}
               </button>
@@ -826,25 +1008,25 @@ function WargaProfileContent({
           </label>
           <div className="field-wide form-actions">
             <Button type="submit" variant="secondary" disabled={savingPassword}>
-              {savingPassword ? 'Memperbarui...' : 'Ubah password'}
+              {savingPassword ? "Memperbarui..." : "Ubah password"}
             </Button>
           </div>
         </form>
       </Card>
     </div>
-  )
+  );
 }
 
 function PaymentReviewPanel({
   onFinanceChange,
 }: {
-  onFinanceChange: () => Promise<void>
+  onFinanceChange: () => Promise<void>;
 }) {
-  const resource = useResource<Payment[]>('/api/bendahara/payments/pending')
-  const payments = resource.data ?? []
+  const resource = useResource<Payment[]>("/api/bendahara/payments/pending");
+  const payments = resource.data ?? [];
 
   async function updateList() {
-    await Promise.all([resource.reload(), onFinanceChange()])
+    await Promise.all([resource.reload(), onFinanceChange()]);
   }
 
   return (
@@ -855,78 +1037,125 @@ function PaymentReviewPanel({
         action={<span className="tiny-count">{payments.length} pengajuan</span>}
       />
       {resource.error && <Notice>{resource.error}</Notice>}
-      {resource.loading && !resource.data ? <LoadingState /> : (
-        payments.length === 0
-          ? <EmptyState title="Semua sudah diperiksa" description="Pengajuan baru akan muncul di daftar ini." />
-          : <div className="review-list">
-            {payments.map((payment) => (
-              <PaymentReviewCard key={payment.id} payment={payment} onUpdated={updateList} />
-            ))}
-          </div>
+      {resource.loading && !resource.data ? (
+        <LoadingState />
+      ) : payments.length === 0 ? (
+        <EmptyState
+          title="Semua sudah diperiksa"
+          description="Pengajuan baru akan muncul di daftar ini."
+        />
+      ) : (
+        <div className="review-list">
+          {payments.map((payment) => (
+            <PaymentReviewCard
+              key={payment.id}
+              payment={payment}
+              onUpdated={updateList}
+            />
+          ))}
+        </div>
       )}
     </Card>
-  )
+  );
 }
 
 function PaymentReviewCard({
   payment,
   onUpdated,
 }: {
-  payment: Payment
-  onUpdated: () => Promise<void>
+  payment: Payment;
+  onUpdated: () => Promise<void>;
 }) {
-  const [reason, setReason] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [signedProofUrl, setSignedProofUrl] = useState<string | null>(null)
-  const [loadingProof, setLoadingProof] = useState(false)
-  const [showPreviewModal, setShowPreviewModal] = useState(false)
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [proofResult, setProofResult] = useState<{
+    sourceUrl: string;
+    signedUrl: string | null;
+    error: string | null;
+  } | null>(null);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const signedProofUrl =
+    proofResult && proofResult.sourceUrl === payment.proofUrl
+      ? proofResult.signedUrl
+      : null;
+  const proofError =
+    proofResult && proofResult.sourceUrl === payment.proofUrl
+      ? proofResult.error
+      : null;
+  const loadingProof = Boolean(
+    payment.proofUrl && proofResult?.sourceUrl !== payment.proofUrl,
+  );
 
   useEffect(() => {
-    let active = true
-    if (payment.proofUrl) {
-      setLoadingProof(true)
-      getProofSignedUrl(payment.proofUrl)
+    let active = true;
+    const proofUrl = payment.proofUrl;
+    if (proofUrl) {
+      getProofSignedUrl(proofUrl)
         .then((url) => {
-          if (active) setSignedProofUrl(url)
+          if (active)
+            setProofResult({
+              sourceUrl: proofUrl,
+              signedUrl: url,
+              error: null,
+            });
         })
-        .finally(() => {
-          if (active) setLoadingProof(false)
-        })
+        .catch((reason: unknown) => {
+          if (!active) return;
+          const message =
+            reason instanceof Error
+              ? reason.message
+              : "Tautan bukti tidak dapat dibuat.";
+          setProofResult({
+            sourceUrl: proofUrl,
+            signedUrl: null,
+            error: message,
+          });
+        });
     }
 
     return () => {
-      active = false
-    }
-  }, [payment.proofUrl])
+      active = false;
+    };
+  }, [payment.proofUrl]);
 
-  async function decide(action: 'approve' | 'reject') {
-    if (action === 'reject' && !reason.trim()) {
-      setError('Tuliskan alasan penolakan terlebih dahulu.')
-      return
+  async function decide(action: "approve" | "reject") {
+    if (action === "reject" && !reason.trim()) {
+      setError("Tuliskan alasan penolakan terlebih dahulu.");
+      return;
     }
-    setBusy(true)
-    setError(null)
+    setBusy(true);
+    setError(null);
     try {
       await api(`/api/bendahara/payments/${payment.id}/${action}`, {
-        method: 'POST',
-        ...(action === 'reject' ? { body: jsonBody({ reason: reason.trim() }) } : {}),
-      })
-      await onUpdated()
+        method: "POST",
+        ...(action === "reject"
+          ? { body: jsonBody({ reason: reason.trim() }) }
+          : {}),
+      });
+      await onUpdated();
     } catch (reasonError) {
-      setError(reasonError instanceof Error ? reasonError.message : 'Status pembayaran gagal diperbarui.')
+      setError(
+        reasonError instanceof Error
+          ? reasonError.message
+          : "Status pembayaran gagal diperbarui.",
+      );
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
   }
 
   return (
     <article className="review-card">
       <div className="review-card-top">
-        <span className="review-avatar">{payment.houseCode?.slice(0, 1) ?? 'K'}</span>
+        <span className="review-avatar">
+          {payment.houseCode?.slice(0, 1) ?? "K"}
+        </span>
         <div className="review-person">
-          <strong>{payment.houseCode ?? 'Kas umum'}</strong>
-          <span>{payment.submittedBy ?? payment.incomeSource ?? 'Pengajuan warga'}</span>
+          <strong>{payment.houseCode ?? "Kas umum"}</strong>
+          <span>
+            {payment.submittedBy ?? payment.incomeSource ?? "Pengajuan warga"}
+          </span>
         </div>
         <div className="review-value">
           <strong>{formatCurrency(payment.amountPaid)}</strong>
@@ -935,40 +1164,92 @@ function PaymentReviewCard({
       </div>
       {payment.notes && <p className="review-notes">“{payment.notes}”</p>}
       {loadingProof ? (
-        <p style={{ margin: '12px 0 0', fontSize: '11px', color: '#6d7d74' }}>Memuat tautan bukti aman...</p>
+        <p style={{ margin: "12px 0 0", fontSize: "11px", color: "#6d7d74" }}>
+          Memuat tautan bukti aman...
+        </p>
       ) : signedProofUrl ? (
         <>
           <button
             type="button"
             className="proof-link"
-            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}
+            style={{
+              background: "none",
+              border: "none",
+              padding: 0,
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
             onClick={() => setShowPreviewModal(true)}
           >
             <FileImage size={16} /> Lihat foto bukti pembayaran
           </button>
           {showPreviewModal && (
             <dialog className="rbac-modal" open style={{ zIndex: 120 }}>
-              <div className="rbac-modal-backdrop" onClick={() => setShowPreviewModal(false)} />
-              <div className="rbac-modal-dialog" style={{ maxWidth: '480px', width: '90%' }}>
-                <div className="rbac-modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h3 style={{ margin: 0, fontSize: '15px' }}>Bukti Pembayaran · {payment.houseCode ?? 'Kas umum'}</h3>
+              <div
+                className="rbac-modal-backdrop"
+                onClick={() => setShowPreviewModal(false)}
+              />
+              <div
+                className="rbac-modal-dialog"
+                style={{ maxWidth: "480px", width: "90%" }}
+              >
+                <div
+                  className="rbac-modal-header"
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                  }}
+                >
+                  <h3 style={{ margin: 0, fontSize: "15px" }}>
+                    Bukti Pembayaran · {payment.houseCode ?? "Kas umum"}
+                  </h3>
                   <button
                     type="button"
                     onClick={() => setShowPreviewModal(false)}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#666', padding: '4px' }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      color: "#666",
+                      padding: "4px",
+                    }}
                   >
                     <X size={18} />
                   </button>
                 </div>
-                <div style={{ marginTop: '14px', textAlign: 'center', background: '#0b1612', borderRadius: '10px', padding: '10px' }}>
+                <div
+                  style={{
+                    marginTop: "14px",
+                    textAlign: "center",
+                    background: "#0b1612",
+                    borderRadius: "10px",
+                    padding: "10px",
+                  }}
+                >
                   <img
                     src={signedProofUrl}
                     alt="Bukti pembayaran"
-                    style={{ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain', borderRadius: '6px' }}
+                    style={{
+                      maxWidth: "100%",
+                      maxHeight: "70vh",
+                      objectFit: "contain",
+                      borderRadius: "6px",
+                    }}
                   />
                 </div>
-                <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end' }}>
-                  <Button type="button" variant="ghost" onClick={() => setShowPreviewModal(false)}>
+                <div
+                  style={{
+                    marginTop: "12px",
+                    display: "flex",
+                    justifyContent: "flex-end",
+                  }}
+                >
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setShowPreviewModal(false)}
+                  >
                     Tutup
                   </Button>
                 </div>
@@ -976,7 +1257,13 @@ function PaymentReviewCard({
             </dialog>
           )}
         </>
-      ) : <p className="missing-proof">Bukti pembayaran tidak dilampirkan atau tidak ditemukan.</p>}
+      ) : proofError ? (
+        <Notice>{`Gagal memuat bukti pembayaran: ${proofError}`}</Notice>
+      ) : (
+        <p className="missing-proof">
+          Bukti pembayaran tidak dilampirkan atau tidak ditemukan.
+        </p>
+      )}
       {error && <Notice>{error}</Notice>}
       <div className="review-actions">
         <label className="field">
@@ -989,95 +1276,117 @@ function PaymentReviewCard({
           />
         </label>
         <div className="review-buttons">
-          <Button type="button" variant="danger" disabled={busy} onClick={() => void decide('reject')}>
+          <Button
+            type="button"
+            variant="danger"
+            disabled={busy}
+            onClick={() => void decide("reject")}
+          >
             <X size={16} /> Tolak
           </Button>
-          <Button type="button" disabled={busy} onClick={() => void decide('approve')}>
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => void decide("approve")}
+          >
             <Check size={16} /> Setujui
           </Button>
         </div>
       </div>
     </article>
-  )
+  );
 }
 
-function FundsPanel({ onFinanceChange }: { onFinanceChange: () => Promise<void> }) {
-  const resource = useResource<FinanceFund[]>('/api/bendahara/funds')
-  const fundDialog = useRef<HTMLDialogElement>(null)
-  const [editingFund, setEditingFund] = useState<FinanceFund | null>(null)
-  const [modalOpen, setModalOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [type, setType] = useState<'RECURRING' | 'EVENT'>('RECURRING')
-  const [amount, setAmount] = useState('10.000')
-  const [description, setDescription] = useState('')
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
-  const [dueDay, setDueDay] = useState('10')
-  const [status, setStatus] = useState<'ACTIVE' | 'CLOSED'>('ACTIVE')
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [deletingId, setDeletingId] = useState<number | null>(null)
-  const funds = resource.data ?? []
+function FundsPanel({
+  onFinanceChange,
+}: {
+  onFinanceChange: () => Promise<void>;
+}) {
+  const resource = useResource<FinanceFund[]>("/api/bendahara/funds");
+  const fundDialog = useRef<HTMLDialogElement>(null);
+  const [editingFund, setEditingFund] = useState<FinanceFund | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [type, setType] = useState<"RECURRING" | "EVENT">("RECURRING");
+  const [amount, setAmount] = useState("10.000");
+  const [description, setDescription] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [dueDay, setDueDay] = useState("10");
+  const [status, setStatus] = useState<"ACTIVE" | "CLOSED">("ACTIVE");
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const funds = resource.data ?? [];
 
   function openCreateModal() {
-    setEditingFund(null)
-    setName('')
-    setType('RECURRING')
-    setAmount('10.000')
-    setDescription('')
-    setStartDate('')
-    setEndDate('')
-    setDueDay('10')
-    setStatus('ACTIVE')
-    setError(null)
-    setModalOpen(true)
-    fundDialog.current?.showModal()
+    setEditingFund(null);
+    setName("");
+    setType("RECURRING");
+    setAmount("10.000");
+    setDescription("");
+    setStartDate("");
+    setEndDate("");
+    setDueDay("10");
+    setStatus("ACTIVE");
+    setError(null);
+    setModalOpen(true);
+    fundDialog.current?.showModal();
   }
 
   function openEditModal(fund: FinanceFund) {
-    setEditingFund(fund)
-    setName(fund.name)
-    setType(fund.type)
-    setAmount(formatNominalInput(fund.amountPerHouse))
-    setDescription(fund.description ?? '')
-    setStartDate(fund.startDate ?? '')
-    setEndDate(fund.endDate ?? '')
-    setDueDay(fund.dueDay !== null && fund.dueDay !== undefined ? String(fund.dueDay) : '10')
-    setStatus(fund.status)
-    setError(null)
-    setModalOpen(true)
-    fundDialog.current?.showModal()
+    setEditingFund(fund);
+    setName(fund.name);
+    setType(fund.type);
+    setAmount(formatNominalInput(fund.amountPerHouse));
+    setDescription(fund.description ?? "");
+    setStartDate(fund.startDate ?? "");
+    setEndDate(fund.endDate ?? "");
+    setDueDay(
+      fund.dueDay !== null && fund.dueDay !== undefined
+        ? String(fund.dueDay)
+        : "10",
+    );
+    setStatus(fund.status);
+    setError(null);
+    setModalOpen(true);
+    fundDialog.current?.showModal();
   }
 
   function closeModal() {
-    setModalOpen(false)
-    fundDialog.current?.close()
+    setModalOpen(false);
+    fundDialog.current?.close();
   }
 
   async function handleSaveFund(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const amountPerHouse = parseNominalInput(amount)
+    event.preventDefault();
+    const amountPerHouse = parseNominalInput(amount);
     if (!Number.isSafeInteger(amountPerHouse) || amountPerHouse < 0) {
-      setError('Nominal harus berupa bilangan bulat rupiah yang valid.')
-      return
+      setError("Nominal harus berupa bilangan bulat rupiah yang valid.");
+      return;
     }
-    const numericDueDay = Number(dueDay)
-    if (type === 'RECURRING' && (!Number.isInteger(numericDueDay) || numericDueDay < 1 || numericDueDay > 28)) {
-      setError('Tanggal jatuh tempo harus di antara tanggal 1 sampai 28.')
-      return
+    const numericDueDay = Number(dueDay);
+    if (
+      type === "RECURRING" &&
+      (!Number.isInteger(numericDueDay) ||
+        numericDueDay < 1 ||
+        numericDueDay > 28)
+    ) {
+      setError("Tanggal jatuh tempo harus di antara tanggal 1 sampai 28.");
+      return;
     }
     if (startDate && endDate && endDate < startDate) {
-      setError('Bulan selesai tidak boleh lebih awal dari bulan mulai.')
-      return
+      setError("Bulan selesai tidak boleh lebih awal dari bulan mulai.");
+      return;
     }
-    setBusy(true)
-    setError(null)
-    setSuccess(null)
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
     try {
       if (editingFund) {
         await api(`/api/bendahara/funds/${editingFund.id}`, {
-          method: 'PUT',
+          method: "PUT",
           body: jsonBody({
             name: name.trim(),
             type,
@@ -1085,14 +1394,14 @@ function FundsPanel({ onFinanceChange }: { onFinanceChange: () => Promise<void> 
             ...(description.trim() ? { description: description.trim() } : {}),
             ...(startDate ? { startDate } : {}),
             ...(endDate ? { endDate } : {}),
-            dueDay: type === 'RECURRING' ? numericDueDay : null,
+            dueDay: type === "RECURRING" ? numericDueDay : null,
             status,
           }),
-        })
-        setSuccess(`Pos keuangan "${name}" berhasil diperbarui.`)
+        });
+        setSuccess(`Pos keuangan "${name}" berhasil diperbarui.`);
       } else {
-        await api('/api/bendahara/funds', {
-          method: 'POST',
+        await api("/api/bendahara/funds", {
+          method: "POST",
           body: jsonBody({
             name: name.trim(),
             type,
@@ -1100,38 +1409,50 @@ function FundsPanel({ onFinanceChange }: { onFinanceChange: () => Promise<void> 
             ...(description.trim() ? { description: description.trim() } : {}),
             ...(startDate ? { startDate } : {}),
             ...(endDate ? { endDate } : {}),
-            dueDay: type === 'RECURRING' ? numericDueDay : null,
+            dueDay: type === "RECURRING" ? numericDueDay : null,
             status,
           }),
-        })
-        setSuccess('Pos keuangan berhasil dibuat.')
+        });
+        setSuccess("Pos keuangan berhasil dibuat.");
       }
-      closeModal()
-      await Promise.all([resource.reload(), onFinanceChange()])
+      closeModal();
+      await Promise.all([resource.reload(), onFinanceChange()]);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Gagal menyimpan pos keuangan.')
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Gagal menyimpan pos keuangan.",
+      );
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
   }
 
   async function handleDeleteFund(fund: FinanceFund) {
-    if (!window.confirm(`Hapus pos keuangan "${fund.name}"? Jika sudah ada riwayat transaksi, pos tidak dapat dihapus.`)) {
-      return
+    if (
+      !window.confirm(
+        `Hapus pos keuangan "${fund.name}"? Jika sudah ada riwayat transaksi, pos tidak dapat dihapus.`,
+      )
+    ) {
+      return;
     }
-    setDeletingId(fund.id)
-    setError(null)
-    setSuccess(null)
+    setDeletingId(fund.id);
+    setError(null);
+    setSuccess(null);
     try {
       await api(`/api/bendahara/funds/${fund.id}`, {
-        method: 'DELETE',
-      })
-      setSuccess(`Pos keuangan "${fund.name}" berhasil dihapus.`)
-      await Promise.all([resource.reload(), onFinanceChange()])
+        method: "DELETE",
+      });
+      setSuccess(`Pos keuangan "${fund.name}" berhasil dihapus.`);
+      await Promise.all([resource.reload(), onFinanceChange()]);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Gagal menghapus pos keuangan.')
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Gagal menghapus pos keuangan.",
+      );
     } finally {
-      setDeletingId(null)
+      setDeletingId(null);
     }
   }
 
@@ -1144,27 +1465,42 @@ function FundsPanel({ onFinanceChange }: { onFinanceChange: () => Promise<void> 
         <SectionTitle
           title="Semua pos"
           description="Daftar pos yang digunakan untuk pencatatan kas."
-          action={(
+          action={
             <div className="arrears-heading-actions">
               <span className="tiny-count">{funds.length} pos</span>
-              <Button className="button-small" type="button" onClick={openCreateModal}>
+              <Button
+                className="button-small"
+                type="button"
+                onClick={openCreateModal}
+              >
                 <Plus size={15} /> Buat pos
               </Button>
             </div>
-          )}
+          }
         />
         {resource.error && <Notice>{resource.error}</Notice>}
-        {resource.loading && !resource.data ? <LoadingState /> : funds.length === 0 ? (
-          <EmptyState title="Belum ada pos kas" description="Buat pos pertama untuk memulai pencatatan." />
+        {resource.loading && !resource.data ? (
+          <LoadingState />
+        ) : funds.length === 0 ? (
+          <EmptyState
+            title="Belum ada pos kas"
+            description="Buat pos pertama untuk memulai pencatatan."
+          />
         ) : (
           <div className="fund-table">
             {funds.map((fund) => (
               <div className="fund-table-row" key={fund.id}>
                 <div>
                   <strong>{fund.name}</strong>
-                  <span>{fund.type === 'EVENT' ? 'Kegiatan' : 'Rutin'} · {fund.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif'}</span>
+                  <span>
+                    {fund.type === "EVENT" ? "Kegiatan" : "Rutin"} ·{" "}
+                    {fund.status === "ACTIVE" ? "Aktif" : "Nonaktif"}
+                  </span>
                 </div>
-                <b>{formatCurrency(fund.amountPerHouse)}<small> / rumah</small></b>
+                <b>
+                  {formatCurrency(fund.amountPerHouse)}
+                  <small> / rumah</small>
+                </b>
                 <div className="arrears-actions">
                   <Button
                     type="button"
@@ -1192,10 +1528,16 @@ function FundsPanel({ onFinanceChange }: { onFinanceChange: () => Promise<void> 
         )}
       </Card>
 
-      <dialog className="rbac-modal rbac-modal-small" ref={fundDialog} aria-labelledby="fund-dialog-title">
+      <dialog
+        className="rbac-modal rbac-modal-small"
+        ref={fundDialog}
+        aria-labelledby="fund-dialog-title"
+      >
         <div className="rbac-modal-head">
           <div>
-            <h2 id="fund-dialog-title">{editingFund ? 'Ubah pos keuangan' : 'Buat pos keuangan'}</h2>
+            <h2 id="fund-dialog-title">
+              {editingFund ? "Ubah pos keuangan" : "Buat pos keuangan"}
+            </h2>
             <p>Atur iuran rutin atau dana kegiatan.</p>
           </div>
           <button
@@ -1212,28 +1554,56 @@ function FundsPanel({ onFinanceChange }: { onFinanceChange: () => Promise<void> 
           <div className="rbac-create-grid">
             <label className="field field-wide">
               <span>Nama pos</span>
-              <input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} required placeholder="Contoh: Kas rutin blok" />
+              <input
+                maxLength={120}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                required
+                placeholder="Contoh: Kas rutin blok"
+              />
             </label>
             <label className="field">
               <span>Jenis</span>
-              <select value={type} onChange={(event) => setType(event.target.value as 'RECURRING' | 'EVENT')}>
+              <select
+                value={type}
+                onChange={(event) =>
+                  setType(event.target.value as "RECURRING" | "EVENT")
+                }
+              >
                 <option value="RECURRING">Iuran rutin</option>
                 <option value="EVENT">Kas kegiatan</option>
               </select>
             </label>
             <label className="field">
               <span>Nominal per rumah (Rp)</span>
-              <MoneyInput value={amount} onValueChange={setAmount} placeholder="Contoh: 10.000" required />
+              <MoneyInput
+                value={amount}
+                onValueChange={setAmount}
+                placeholder="Contoh: 10.000"
+                required
+              />
             </label>
             <label className="field">
-              <span>Bulan mulai <small>(opsional)</small></span>
-              <input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
+              <span>
+                Bulan mulai <small>(opsional)</small>
+              </span>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(event) => setStartDate(event.target.value)}
+              />
             </label>
             <label className="field">
-              <span>Bulan selesai <small>(opsional)</small></span>
-              <input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} />
+              <span>
+                Bulan selesai <small>(opsional)</small>
+              </span>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(event) => setEndDate(event.target.value)}
+              />
             </label>
-            {type === 'RECURRING' && (
+            {type === "RECURRING" && (
               <label className="field">
                 <span>Tanggal jatuh tempo bulanan (1–28)</span>
                 <input
@@ -1249,89 +1619,117 @@ function FundsPanel({ onFinanceChange }: { onFinanceChange: () => Promise<void> 
             )}
             <label className="field">
               <span>Status pos</span>
-              <select value={status} onChange={(event) => setStatus(event.target.value as 'ACTIVE' | 'CLOSED')}>
+              <select
+                value={status}
+                onChange={(event) =>
+                  setStatus(event.target.value as "ACTIVE" | "CLOSED")
+                }
+              >
                 <option value="ACTIVE">Aktif</option>
                 <option value="CLOSED">Nonaktif</option>
               </select>
             </label>
             <label className="field field-wide">
-              <span>Keterangan <small>(opsional)</small></span>
-              <input maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Informasi singkat untuk warga" />
+              <span>
+                Keterangan <small>(opsional)</small>
+              </span>
+              <input
+                maxLength={1000}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="Informasi singkat untuk warga"
+              />
             </label>
           </div>
           <div className="form-actions">
             <Button className="button-small" type="submit" disabled={busy}>
-              {busy ? 'Menyimpan...' : editingFund ? 'Simpan perubahan' : 'Buat pos'}
+              {busy
+                ? "Menyimpan..."
+                : editingFund
+                  ? "Simpan perubahan"
+                  : "Buat pos"}
             </Button>
-            <Button className="button-small" type="button" variant="secondary" onClick={closeModal} disabled={busy}>
+            <Button
+              className="button-small"
+              type="button"
+              variant="secondary"
+              onClick={closeModal}
+              disabled={busy}
+            >
               Batal
             </Button>
           </div>
         </form>
       </dialog>
     </div>
-  )
+  );
 }
 
-function BendaharaExpensePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void> }) {
-  const expensesResource = useResource<Expense[]>('/api/bendahara/expenses')
-  const fundsResource = useResource<FinanceFund[]>('/api/bendahara/funds')
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const [fundId, setFundId] = useState('')
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [amount, setAmount] = useState('')
-  const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10))
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [uploadProgress, setUploadProgress] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+function BendaharaExpensePanel({
+  onFinanceChange,
+}: {
+  onFinanceChange: () => Promise<void>;
+}) {
+  const expensesResource = useResource<Expense[]>("/api/bendahara/expenses");
+  const fundsResource = useResource<FinanceFund[]>("/api/bendahara/funds");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [fundId, setFundId] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [amount, setAmount] = useState("");
+  const [expenseDate, setExpenseDate] = useState(() =>
+    new Date().toISOString().slice(0, 10),
+  );
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
+    const file = event.target.files?.[0];
     if (!file) {
-      clearSelectedFile()
-      return
+      clearSelectedFile();
+      return;
     }
-    if (!file.type.startsWith('image/')) {
-      setError('Hanya berkas gambar (JPG, PNG, WebP) yang diperbolehkan.')
-      return
+    if (!file.type.startsWith("image/")) {
+      setError("Hanya berkas gambar (JPG, PNG, WebP) yang diperbolehkan.");
+      return;
     }
-    if (previewUrl) URL.revokeObjectURL(previewUrl)
-    setSelectedFile(file)
-    setPreviewUrl(URL.createObjectURL(file))
-    setError(null)
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
+    setError(null);
   }
 
   function clearSelectedFile() {
-    setSelectedFile(null)
-    if (previewUrl) URL.revokeObjectURL(previewUrl)
-    setPreviewUrl(null)
-    if (fileInputRef.current) fileInputRef.current.value = ''
+    setSelectedFile(null);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const numericAmount = parseNominalInput(amount)
+    event.preventDefault();
+    const numericAmount = parseNominalInput(amount);
     if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0) {
-      setError('Nominal harus berupa bilangan bulat rupiah positif.')
-      return
+      setError("Nominal harus berupa bilangan bulat rupiah positif.");
+      return;
     }
-    setBusy(true)
-    setError(null)
-    setSuccess(null)
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
     try {
-      let uploadedProofUrl: string | undefined
+      let uploadedProofUrl: string | undefined;
       if (selectedFile) {
-        setUploadProgress('Mengompresi & mengunggah nota...')
-        uploadedProofUrl = await uploadPaymentProof(selectedFile)
+        setUploadProgress("Mengompresi & mengunggah nota...");
+        uploadedProofUrl = await uploadPaymentProof(selectedFile);
       }
 
-      setUploadProgress('Menyimpan transaksi...')
-      await api('/api/bendahara/expenses', {
-        method: 'POST',
+      setUploadProgress("Menyimpan transaksi...");
+      await api("/api/bendahara/expenses", {
+        method: "POST",
         body: jsonBody({
           fundId: Number(fundId),
           title: title.trim(),
@@ -1340,77 +1738,143 @@ function BendaharaExpensePanel({ onFinanceChange }: { onFinanceChange: () => Pro
           ...(description.trim() ? { description: description.trim() } : {}),
           ...(uploadedProofUrl ? { proofUrl: uploadedProofUrl } : {}),
         }),
-      })
-      setTitle('')
-      setDescription('')
-      setAmount('')
-      clearSelectedFile()
-      setSuccess('Pengeluaran dan nota bukti berhasil disimpan ke saldo resmi.')
-      await Promise.all([expensesResource.reload(), onFinanceChange()])
+      });
+      setTitle("");
+      setDescription("");
+      setAmount("");
+      clearSelectedFile();
+      setSuccess(
+        "Pengeluaran dan nota bukti berhasil disimpan ke saldo resmi.",
+      );
+      await Promise.all([expensesResource.reload(), onFinanceChange()]);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Pengeluaran gagal disimpan.')
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Pengeluaran gagal disimpan.",
+      );
     } finally {
-      setBusy(false)
-      setUploadProgress(null)
+      setBusy(false);
+      setUploadProgress(null);
     }
   }
 
   return (
     <div className="workspace-stack">
       <Card>
-        <SectionTitle title="Catat pengeluaran" description="Transaksi baru langsung tercatat sebagai disetujui." />
+        <SectionTitle
+          title="Catat pengeluaran"
+          description="Transaksi baru langsung tercatat sebagai disetujui."
+        />
         {error && <Notice>{error}</Notice>}
         {success && <Notice variant="success">{success}</Notice>}
         {fundsResource.error && <Notice>{fundsResource.error}</Notice>}
         <form className="form-grid" onSubmit={submit}>
           <label className="field">
             <span>Pos keuangan</span>
-            <select value={fundId} onChange={(event) => setFundId(event.target.value)} required>
+            <select
+              value={fundId}
+              onChange={(event) => setFundId(event.target.value)}
+              required
+            >
               <option value="">Pilih pos</option>
-              {(fundsResource.data ?? []).filter((fund) => fund.status === 'ACTIVE').map((fund) => (
-                <option key={fund.id} value={fund.id}>{fund.name}</option>
-              ))}
+              {(fundsResource.data ?? [])
+                .filter((fund) => fund.status === "ACTIVE")
+                .map((fund) => (
+                  <option key={fund.id} value={fund.id}>
+                    {fund.name}
+                  </option>
+                ))}
             </select>
           </label>
           <label className="field">
             <span>Tanggal</span>
-            <input type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} required />
+            <input
+              type="date"
+              value={expenseDate}
+              onChange={(event) => setExpenseDate(event.target.value)}
+              required
+            />
           </label>
           <label className="field field-wide">
             <span>Nama pengeluaran</span>
-            <input maxLength={150} value={title} onChange={(event) => setTitle(event.target.value)} required placeholder="Contoh: Perbaikan lampu jalan" />
+            <input
+              maxLength={150}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              required
+              placeholder="Contoh: Perbaikan lampu jalan"
+            />
           </label>
           <label className="field">
             <span>Nominal (Rp)</span>
             <MoneyInput value={amount} onValueChange={setAmount} required />
           </label>
           <div className="field">
-            <span>Foto bukti nota <small>(opsional)</small></span>
-            <div className="proof-upload-zone" style={{ marginTop: '4px' }}>
+            <span>
+              Foto bukti nota <small>(opsional)</small>
+            </span>
+            <div className="proof-upload-zone" style={{ marginTop: "4px" }}>
               {!selectedFile ? (
                 <div>
-                  <label className="button button-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '11px', padding: '6px 10px' }}>
+                  <label
+                    className="button button-secondary"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      cursor: "pointer",
+                      fontSize: "11px",
+                      padding: "6px 10px",
+                    }}
+                  >
                     <Upload size={14} /> Pilih foto nota / kuitansi
                     <input
                       ref={fileInputRef}
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
-                      style={{ display: 'none' }}
+                      style={{ display: "none" }}
                       onChange={handleFileChange}
                       disabled={busy}
                     />
                   </label>
-                  <p style={{ margin: '4px 0 0', fontSize: '10px', color: '#6d7d74' }}>
+                  <p
+                    style={{
+                      margin: "4px 0 0",
+                      fontSize: "10px",
+                      color: "#6d7d74",
+                    }}
+                  >
                     JPG, PNG, atau WebP (otomatis dikompresi).
                   </p>
                 </div>
               ) : (
-                <div className="proof-preview-wrapper" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div
+                  className="proof-preview-wrapper"
+                  style={{ display: "flex", alignItems: "center", gap: "8px" }}
+                >
                   {previewUrl && (
-                    <img src={previewUrl} alt="Pratinjau nota" style={{ width: '40px', height: '40px', objectFit: 'cover', borderRadius: '6px' }} />
+                    <img
+                      src={previewUrl}
+                      alt="Pratinjau nota"
+                      style={{
+                        width: "40px",
+                        height: "40px",
+                        objectFit: "cover",
+                        borderRadius: "6px",
+                      }}
+                    />
                   )}
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <strong style={{ fontSize: '11px', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <strong
+                      style={{
+                        fontSize: "11px",
+                        display: "block",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
                       {selectedFile.name}
                     </strong>
                     <Button
@@ -1418,7 +1882,12 @@ function BendaharaExpensePanel({ onFinanceChange }: { onFinanceChange: () => Pro
                       variant="ghost"
                       onClick={clearSelectedFile}
                       disabled={busy}
-                      style={{ padding: 0, height: 'auto', fontSize: '10px', color: '#a2483e' }}
+                      style={{
+                        padding: 0,
+                        height: "auto",
+                        fontSize: "10px",
+                        color: "#a2483e",
+                      }}
                     >
                       <X size={12} /> Hapus foto
                     </Button>
@@ -1428,12 +1897,21 @@ function BendaharaExpensePanel({ onFinanceChange }: { onFinanceChange: () => Pro
             </div>
           </div>
           <label className="field field-wide">
-            <span>Keterangan <small>(opsional)</small></span>
-            <textarea rows={3} value={description} onChange={(event) => setDescription(event.target.value)} />
+            <span>
+              Keterangan <small>(opsional)</small>
+            </span>
+            <textarea
+              rows={3}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+            />
           </label>
           <div className="field-wide form-actions">
-            <Button type="submit" disabled={busy || !(fundsResource.data?.length)}>
-              {busy ? (uploadProgress ?? 'Menyimpan...') : 'Simpan pengeluaran'}
+            <Button
+              type="submit"
+              disabled={busy || !fundsResource.data?.length}
+            >
+              {busy ? (uploadProgress ?? "Menyimpan...") : "Simpan pengeluaran"}
               <ArrowDownLeft size={17} />
             </Button>
           </div>
@@ -1441,71 +1919,126 @@ function BendaharaExpensePanel({ onFinanceChange }: { onFinanceChange: () => Pro
       </Card>
       <ExpenseList resource={expensesResource} />
     </div>
-  )
+  );
 }
 
 function ReadonlyExpensePanel({ endpoint }: { endpoint: string }) {
-  const resource = useResource<Expense[]>(endpoint)
-  return <ExpenseList resource={resource} />
+  const resource = useResource<Expense[]>(endpoint);
+  return <ExpenseList resource={resource} />;
 }
 
 function ExpenseItemRow({ expense }: { expense: Expense }) {
-  const [signedUrl, setSignedUrl] = useState<string | null>(null)
-  const [showModal, setShowModal] = useState(false)
+  const [signedUrl, setSignedUrl] = useState<string | null>(null);
+  const [showModal, setShowModal] = useState(false);
 
   useEffect(() => {
-    let active = true
+    let active = true;
     if (expense.proofUrl) {
       getProofSignedUrl(expense.proofUrl).then((url) => {
-        if (active) setSignedUrl(url)
-      })
+        if (active) setSignedUrl(url);
+      });
     }
 
     return () => {
-      active = false
-    }
-  }, [expense.proofUrl])
+      active = false;
+    };
+  }, [expense.proofUrl]);
 
   return (
     <article className="expense-row" key={expense.id}>
-      <span className="expense-symbol"><ArrowDownLeft size={18} /></span>
+      <span className="expense-symbol">
+        <ArrowDownLeft size={18} />
+      </span>
       <div className="expense-main">
         <strong>{expense.title}</strong>
-        <span>{expense.fundName} · {formatDate(expense.expenseDate)}</span>
+        <span>
+          {expense.fundName} · {formatDate(expense.expenseDate)}
+        </span>
         {expense.description && <small>{expense.description}</small>}
         {signedUrl && (
           <>
             <button
               type="button"
               className="inline-proof"
-              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                cursor: "pointer",
+                fontFamily: "inherit",
+                textAlign: "left",
+              }}
               onClick={() => setShowModal(true)}
             >
               <FileImage size={14} /> Lihat bukti nota
             </button>
             {showModal && (
               <dialog className="rbac-modal" open style={{ zIndex: 120 }}>
-                <div className="rbac-modal-backdrop" onClick={() => setShowModal(false)} />
-                <div className="rbac-modal-dialog" style={{ maxWidth: '480px', width: '90%' }}>
-                  <div className="rbac-modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h3 style={{ margin: 0, fontSize: '15px' }}>Bukti Nota · {expense.title}</h3>
+                <div
+                  className="rbac-modal-backdrop"
+                  onClick={() => setShowModal(false)}
+                />
+                <div
+                  className="rbac-modal-dialog"
+                  style={{ maxWidth: "480px", width: "90%" }}
+                >
+                  <div
+                    className="rbac-modal-header"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <h3 style={{ margin: 0, fontSize: "15px" }}>
+                      Bukti Nota · {expense.title}
+                    </h3>
                     <button
                       type="button"
                       onClick={() => setShowModal(false)}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#666', padding: '4px' }}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        color: "#666",
+                        padding: "4px",
+                      }}
                     >
                       <X size={18} />
                     </button>
                   </div>
-                  <div style={{ marginTop: '14px', textAlign: 'center', background: '#0b1612', borderRadius: '10px', padding: '10px' }}>
+                  <div
+                    style={{
+                      marginTop: "14px",
+                      textAlign: "center",
+                      background: "#0b1612",
+                      borderRadius: "10px",
+                      padding: "10px",
+                    }}
+                  >
                     <img
                       src={signedUrl}
                       alt="Bukti nota pengeluaran"
-                      style={{ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain', borderRadius: '6px' }}
+                      style={{
+                        maxWidth: "100%",
+                        maxHeight: "70vh",
+                        objectFit: "contain",
+                        borderRadius: "6px",
+                      }}
                     />
                   </div>
-                  <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end' }}>
-                    <Button type="button" variant="ghost" onClick={() => setShowModal(false)}>
+                  <div
+                    style={{
+                      marginTop: "12px",
+                      display: "flex",
+                      justifyContent: "flex-end",
+                    }}
+                  >
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setShowModal(false)}
+                    >
                       Tutup
                     </Button>
                   </div>
@@ -1520,20 +2053,28 @@ function ExpenseItemRow({ expense }: { expense: Expense }) {
         <StatusBadge status={expense.status} />
       </div>
     </article>
-  )
+  );
 }
 
 function ExpenseList({
   resource,
 }: {
-  resource: { data: Expense[] | null; loading: boolean; error: string | null }
+  resource: { data: Expense[] | null; loading: boolean; error: string | null };
 }) {
   return (
     <Card>
-      <SectionTitle title="Riwayat pengeluaran" description="Pengeluaran dan bukti nota yang dapat dilihat." />
+      <SectionTitle
+        title="Riwayat pengeluaran"
+        description="Pengeluaran dan bukti nota yang dapat dilihat."
+      />
       {resource.error && <Notice>{resource.error}</Notice>}
-      {resource.loading && !resource.data ? <LoadingState /> : !resource.data?.length ? (
-        <EmptyState title="Belum ada pengeluaran" description="Pengeluaran yang dicatat akan muncul di sini." />
+      {resource.loading && !resource.data ? (
+        <LoadingState />
+      ) : !resource.data?.length ? (
+        <EmptyState
+          title="Belum ada pengeluaran"
+          description="Pengeluaran yang dicatat akan muncul di sini."
+        />
       ) : (
         <div className="expense-list">
           {resource.data.map((expense) => (
@@ -1542,88 +2083,172 @@ function ExpenseList({
         </div>
       )}
     </Card>
-  )
+  );
 }
 
-function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void> }) {
-  const fundsResource = useResource<FinanceFund[]>('/api/bendahara/funds')
-  const unpaidBillsResource = useResource<UnpaidHouseBill[]>('/api/bendahara/bills/unpaid')
-  const approvedMonthlyResource = useResource<Payment[]>('/api/bendahara/payments/approved-monthly')
-  const incomeDialog = useRef<HTMLDialogElement>(null)
-  const cashDialog = useRef<HTMLDialogElement>(null)
-  const [fundId, setFundId] = useState('')
-  const [source, setSource] = useState('')
-  const [amount, setAmount] = useState('')
-  const [method, setMethod] = useState<'TRANSFER' | 'CASH'>('TRANSFER')
-  const [notes, setNotes] = useState('')
-  const [selectedHouseId, setSelectedHouseId] = useState('')
-  const [selectedCashBillId, setSelectedCashBillId] = useState('')
-  const [cashSearchQuery, setCashSearchQuery] = useState('')
-  const [cashBlockFilter, setCashBlockFilter] = useState('ALL')
-  const [monthlySearchQuery, setMonthlySearchQuery] = useState('')
-  const [monthlyBlockFilter, setMonthlyBlockFilter] = useState('ALL')
-  const [monthlyPeriodFilter, setMonthlyPeriodFilter] = useState('ALL')
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const funds = (fundsResource.data ?? []).filter((fund) => fund.status === 'ACTIVE')
-  const unpaidBills = unpaidBillsResource.data ?? []
-  const approvedMonthlyPayments = approvedMonthlyResource.data ?? []
-  const availableMonthlyBlocks = Array.from(new Set(approvedMonthlyPayments.map((payment) => payment.blockCode).filter((block): block is string => Boolean(block)))).sort()
-  const availableMonthlyPeriods = Array.from(new Set(approvedMonthlyPayments.map((payment) => payment.periodKey).filter((period): period is string => Boolean(period)))).sort((a, b) => b.localeCompare(a))
-  const filteredMonthlyPayments = approvedMonthlyPayments.filter((payment) => {
-    if (monthlyBlockFilter !== 'ALL' && payment.blockCode !== monthlyBlockFilter) return false
-    if (monthlyPeriodFilter !== 'ALL' && payment.periodKey !== monthlyPeriodFilter) return false
-    const query = monthlySearchQuery.trim().toLocaleLowerCase()
-    if (!query) return true
-    return [payment.houseCode, payment.fundName, payment.periodKey]
-      .some((value) => value?.toLocaleLowerCase().includes(query))
-  })
-  const filteredUnpaidBills = unpaidBills.filter((bill) => {
-    if (cashBlockFilter !== 'ALL' && bill.houseCode.split('-')[0] !== cashBlockFilter) return false
-    const query = cashSearchQuery.trim().toLocaleLowerCase()
-    return !query
-      || bill.houseCode.toLocaleLowerCase().includes(query)
-      || bill.headName.toLocaleLowerCase().includes(query)
-      || bill.fundName.toLocaleLowerCase().includes(query)
-      || bill.periodKey.toLocaleLowerCase().includes(query)
-  })
-  const availableCashBlocks = Array.from(new Set(unpaidBills.map((bill) => bill.houseCode.split('-')[0]).filter(Boolean))).sort()
+function IncomePanel({
+  onFinanceChange,
+}: {
+  onFinanceChange: () => Promise<void>;
+}) {
+  const { user } = useAuth();
+  const isMainTreasurer = user?.role === "BENDAHARA";
+  const fundsResource = useResource<FinanceFund[]>("/api/bendahara/funds");
+  const unpaidBillsResource = useResource<UnpaidHouseBill[]>(
+    "/api/bendahara/bills/unpaid",
+  );
+  const approvedMonthlyResource = useResource<Payment[]>(
+    "/api/bendahara/payments/approved-monthly",
+  );
+  const reloadApprovedMonthly = approvedMonthlyResource.reload;
+  const awaitingTreasuryResource = useResource<Payment[]>(
+    isMainTreasurer ? "/api/bendahara/payments/awaiting-treasury" : null,
+  );
+  const reloadAwaitingTreasury = awaitingTreasuryResource.reload;
+  const incomeDialog = useRef<HTMLDialogElement>(null);
+  const cashDialog = useRef<HTMLDialogElement>(null);
+  const [fundId, setFundId] = useState("");
+  const [source, setSource] = useState("");
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState<"TRANSFER" | "CASH">("TRANSFER");
+  const [notes, setNotes] = useState("");
+  const [selectedHouseId, setSelectedHouseId] = useState("");
+  const [selectedCashBillId, setSelectedCashBillId] = useState("");
+  const [cashSearchQuery, setCashSearchQuery] = useState("");
+  const [cashBlockFilter, setCashBlockFilter] = useState("ALL");
+  const [monthlySearchQuery, setMonthlySearchQuery] = useState("");
+  const [monthlyBlockFilter, setMonthlyBlockFilter] = useState("ALL");
+  const [monthlyPeriodFilter, setMonthlyPeriodFilter] = useState("ALL");
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [receivingPaymentId, setReceivingPaymentId] = useState<number | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!isMainTreasurer) return;
 
-  const housesWithUnpaid: Array<{ houseId: number; houseCode: string; headName: string; count: number }> = []
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") {
+        void reloadAwaitingTreasury();
+        void reloadApprovedMonthly();
+      }
+    };
+    const intervalId = window.setInterval(refreshIfVisible, 30_000);
+    window.addEventListener("focus", refreshIfVisible);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshIfVisible);
+    };
+  }, [isMainTreasurer, reloadApprovedMonthly, reloadAwaitingTreasury]);
+  const funds = (fundsResource.data ?? []).filter(
+    (fund) => fund.status === "ACTIVE",
+  );
+  const unpaidBills = unpaidBillsResource.data ?? [];
+  const approvedMonthlyPayments = approvedMonthlyResource.data ?? [];
+  const awaitingTreasuryPayments = awaitingTreasuryResource.data ?? [];
+  const awaitingTreasuryTotal = awaitingTreasuryPayments.reduce(
+    (total, payment) => total + BigInt(payment.amountPaid),
+    0n,
+  );
+  const availableMonthlyBlocks = Array.from(
+    new Set(
+      approvedMonthlyPayments
+        .map((payment) => payment.blockCode)
+        .filter((block): block is string => Boolean(block)),
+    ),
+  ).sort();
+  const availableMonthlyPeriods = Array.from(
+    new Set(
+      approvedMonthlyPayments
+        .map((payment) => payment.periodKey)
+        .filter((period): period is string => Boolean(period)),
+    ),
+  ).sort((a, b) => b.localeCompare(a));
+  const filteredMonthlyPayments = approvedMonthlyPayments.filter((payment) => {
+    if (
+      monthlyBlockFilter !== "ALL" &&
+      payment.blockCode !== monthlyBlockFilter
+    )
+      return false;
+    if (
+      monthlyPeriodFilter !== "ALL" &&
+      payment.periodKey !== monthlyPeriodFilter
+    )
+      return false;
+    const query = monthlySearchQuery.trim().toLocaleLowerCase();
+    if (!query) return true;
+    return [payment.houseCode, payment.fundName, payment.periodKey].some(
+      (value) => value?.toLocaleLowerCase().includes(query),
+    );
+  });
+  const filteredUnpaidBills = unpaidBills.filter((bill) => {
+    if (
+      cashBlockFilter !== "ALL" &&
+      bill.houseCode.split("-")[0] !== cashBlockFilter
+    )
+      return false;
+    const query = cashSearchQuery.trim().toLocaleLowerCase();
+    return (
+      !query ||
+      bill.houseCode.toLocaleLowerCase().includes(query) ||
+      bill.headName.toLocaleLowerCase().includes(query) ||
+      bill.fundName.toLocaleLowerCase().includes(query) ||
+      bill.periodKey.toLocaleLowerCase().includes(query)
+    );
+  });
+  const availableCashBlocks = Array.from(
+    new Set(
+      unpaidBills.map((bill) => bill.houseCode.split("-")[0]).filter(Boolean),
+    ),
+  ).sort();
+
+  const housesWithUnpaid: Array<{
+    houseId: number;
+    houseCode: string;
+    headName: string;
+    count: number;
+  }> = [];
   for (const bill of filteredUnpaidBills) {
-    const existing = housesWithUnpaid.find((item) => item.houseId === bill.houseId)
+    const existing = housesWithUnpaid.find(
+      (item) => item.houseId === bill.houseId,
+    );
     if (existing) {
-      existing.count += 1
+      existing.count += 1;
     } else {
       housesWithUnpaid.push({
         houseId: bill.houseId,
         houseCode: bill.houseCode,
         headName: bill.headName,
         count: 1,
-      })
+      });
     }
   }
 
-  const activeHouse = housesWithUnpaid.find((item) => String(item.houseId) === selectedHouseId) ?? housesWithUnpaid[0]
+  const activeHouse =
+    housesWithUnpaid.find((item) => String(item.houseId) === selectedHouseId) ??
+    housesWithUnpaid[0];
   const houseUnpaidBills = activeHouse
     ? filteredUnpaidBills.filter((bill) => bill.houseId === activeHouse.houseId)
-    : []
-  const selectedCashBill = houseUnpaidBills.find((bill) => String(bill.billId) === selectedCashBillId) ?? houseUnpaidBills[0]
+    : [];
+  const selectedCashBill =
+    houseUnpaidBills.find(
+      (bill) => String(bill.billId) === selectedCashBillId,
+    ) ?? houseUnpaidBills[0];
 
   async function recordIncome(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const numericAmount = parseNominalInput(amount)
+    event.preventDefault();
+    const numericAmount = parseNominalInput(amount);
     if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0) {
-      setError('Nominal harus berupa bilangan bulat rupiah positif.')
-      return
+      setError("Nominal harus berupa bilangan bulat rupiah positif.");
+      return;
     }
-    setBusy(true)
-    setError(null)
-    setSuccess(null)
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
     try {
-      await api('/api/bendahara/income', {
-        method: 'POST',
+      await api("/api/bendahara/income", {
+        method: "POST",
         body: jsonBody({
           fundId: Number(fundId),
           incomeSource: source.trim(),
@@ -1631,51 +2256,158 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
           paymentMethod: method,
           ...(notes.trim() ? { notes: notes.trim() } : {}),
         }),
-      })
-      setSource('')
-      setAmount('')
-      setNotes('')
-      setSuccess('Pemasukan berhasil dicatat dan masuk ke saldo resmi.')
-      incomeDialog.current?.close()
-      await onFinanceChange()
+      });
+      setSource("");
+      setAmount("");
+      setNotes("");
+      setSuccess("Pemasukan berhasil dicatat dan masuk ke saldo resmi.");
+      incomeDialog.current?.close();
+      await onFinanceChange();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Pemasukan gagal dicatat.')
+      setError(
+        reason instanceof Error ? reason.message : "Pemasukan gagal dicatat.",
+      );
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
   }
 
   async function recordCash(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!selectedCashBill) return
-    const numericAmount = Number(selectedCashBill.amountDue)
+    event.preventDefault();
+    if (!selectedCashBill) return;
+    const numericAmount = Number(selectedCashBill.amountDue);
     if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0) {
-      setError('Nominal tagihan tidak dapat diproses dengan aman.')
-      return
+      setError("Nominal tagihan tidak dapat diproses dengan aman.");
+      return;
     }
-    setBusy(true)
-    setError(null)
-    setSuccess(null)
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
     try {
-      await api('/api/bendahara/payments/cash', {
-        method: 'POST',
-        body: jsonBody({ billId: selectedCashBill.billId, amountPaid: numericAmount }),
-      })
+      await api("/api/bendahara/payments/cash", {
+        method: "POST",
+        body: jsonBody({
+          billId: selectedCashBill.billId,
+          amountPaid: numericAmount,
+        }),
+      });
       setSuccess(
         `Pembayaran tunai ${selectedCashBill.houseCode} (${selectedCashBill.fundName} · ${selectedCashBill.periodKey}) tercatat dan tagihan menjadi lunas.`,
-      )
-      cashDialog.current?.close()
-      await Promise.all([unpaidBillsResource.reload(), onFinanceChange()])
+      );
+      cashDialog.current?.close();
+      await Promise.all([unpaidBillsResource.reload(), onFinanceChange()]);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Pembayaran tunai gagal dicatat.')
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Pembayaran tunai gagal dicatat.",
+      );
     } finally {
-      setBusy(false)
+      setBusy(false);
+    }
+  }
+
+  async function confirmTreasuryReceipt(payment: Payment) {
+    const paymentLabel = payment.houseCode ?? payment.incomeSource ?? "pemasukan";
+    if (
+      !window.confirm(
+        `Konfirmasi uang ${formatCurrency(payment.amountPaid)} (${paymentLabel}) sudah diterima Bendahara utama?`,
+      )
+    ) {
+      return;
+    }
+
+    setReceivingPaymentId(payment.id);
+    setError(null);
+    setSuccess(null);
+    try {
+      await api(`/api/bendahara/payments/${payment.id}/receive`, {
+        method: "POST",
+      });
+      setSuccess("Penerimaan uang oleh Bendahara utama berhasil dicatat.");
+      await Promise.all([
+        awaitingTreasuryResource.reload(),
+        approvedMonthlyResource.reload(),
+        onFinanceChange(),
+      ]);
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Penerimaan uang gagal dicatat.",
+      );
+    } finally {
+      setReceivingPaymentId(null);
     }
   }
 
   return (
     <div className="workspace-stack">
-      {(error || success) && <Notice variant={success ? 'success' : 'error'}>{success ?? error}</Notice>}
+      {(error || success) && (
+        <Notice variant={success ? "success" : "error"}>
+          {success ?? error}
+        </Notice>
+      )}
+      {isMainTreasurer && (
+        <Card>
+          <SectionTitle
+            title="Menunggu diterima Bendahara utama"
+            description={`Total belum diserahterimakan: ${formatCurrency(awaitingTreasuryTotal)}. Verifikasi pembayaran belum otomatis menambah kas resmi.`}
+            action={
+              <span className="tiny-count">
+                {awaitingTreasuryPayments.length} transaksi
+              </span>
+            }
+          />
+          {awaitingTreasuryResource.error && (
+            <Notice>{awaitingTreasuryResource.error}</Notice>
+          )}
+          {awaitingTreasuryResource.loading &&
+          !awaitingTreasuryResource.data ? (
+            <LoadingState />
+          ) : !awaitingTreasuryPayments.length ? (
+            <EmptyState
+              title="Tidak ada uang menunggu serah terima"
+              description="Pembayaran yang diverifikasi petugas lain akan muncul di sini."
+            />
+          ) : (
+            <div className="activity-list">
+              {awaitingTreasuryPayments.map((payment) => (
+                <article className="activity-row" key={payment.id}>
+                  <span className="activity-icon activity-pending">
+                    <Wallet size={17} />
+                  </span>
+                  <div className="activity-main">
+                    <strong>
+                      {payment.houseCode ?? payment.incomeSource ?? "Pemasukan"}{" "}
+                      · {payment.fundName}
+                    </strong>
+                    <span>
+                      Diverifikasi oleh {payment.verifierName ?? "pengurus"} ·{" "}
+                      {formatDate(payment.verifiedAt)}
+                    </span>
+                  </div>
+                  <div className="activity-amount">
+                    <strong>{formatCurrency(payment.amountPaid)}</strong>
+                    <Button
+                      className="button-small"
+                      type="button"
+                      variant="secondary"
+                      disabled={receivingPaymentId !== null}
+                      onClick={() => void confirmTreasuryReceipt(payment)}
+                    >
+                      <Check size={14} />{" "}
+                      {receivingPaymentId === payment.id
+                        ? "Mencatat..."
+                        : "Tandai diterima"}
+                    </Button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
       <Card>
         <SectionTitle
           title="Catat pemasukan lain"
@@ -1685,8 +2417,8 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
               type="button"
               variant="secondary"
               onClick={() => {
-                setError(null)
-                incomeDialog.current?.showModal()
+                setError(null);
+                incomeDialog.current?.showModal();
               }}
               disabled={!funds.length}
             >
@@ -1695,11 +2427,17 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
           }
         />
         {fundsResource.error && <Notice>{fundsResource.error}</Notice>}
-        <dialog className="rbac-modal" ref={incomeDialog} aria-labelledby="income-modal-title">
+        <dialog
+          className="rbac-modal"
+          ref={incomeDialog}
+          aria-labelledby="income-modal-title"
+        >
           <div className="rbac-modal-head">
             <div>
               <h2 id="income-modal-title">Catat pemasukan lain</h2>
-              <p>Masukkan detail donasi, sponsor, atau pemasukan non-tagihan.</p>
+              <p>
+                Masukkan detail donasi, sponsor, atau pemasukan non-tagihan.
+              </p>
             </div>
             <button
               className="rbac-modal-close"
@@ -1716,14 +2454,28 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
             <div className="rbac-create-grid">
               <label className="field field-wide">
                 <span>Pos keuangan</span>
-                <select value={fundId} onChange={(event) => setFundId(event.target.value)} required>
+                <select
+                  value={fundId}
+                  onChange={(event) => setFundId(event.target.value)}
+                  required
+                >
                   <option value="">Pilih pos</option>
-                  {funds.map((fund) => <option value={fund.id} key={fund.id}>{fund.name}</option>)}
+                  {funds.map((fund) => (
+                    <option value={fund.id} key={fund.id}>
+                      {fund.name}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="field field-wide">
                 <span>Sumber pemasukan</span>
-                <input maxLength={100} value={source} onChange={(event) => setSource(event.target.value)} required placeholder="Contoh: Donasi warga" />
+                <input
+                  maxLength={100}
+                  value={source}
+                  onChange={(event) => setSource(event.target.value)}
+                  required
+                  placeholder="Contoh: Donasi warga"
+                />
               </label>
               <label className="field">
                 <span>Nominal (Rp)</span>
@@ -1731,20 +2483,39 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
               </label>
               <label className="field">
                 <span>Metode</span>
-                <select value={method} onChange={(event) => setMethod(event.target.value as 'TRANSFER' | 'CASH')}>
+                <select
+                  value={method}
+                  onChange={(event) =>
+                    setMethod(event.target.value as "TRANSFER" | "CASH")
+                  }
+                >
                   <option value="TRANSFER">Transfer</option>
                   <option value="CASH">Tunai</option>
                 </select>
               </label>
               <label className="field field-wide">
-                <span>Catatan <small>(opsional)</small></span>
-                <input maxLength={255} value={notes} onChange={(event) => setNotes(event.target.value)} />
+                <span>
+                  Catatan <small>(opsional)</small>
+                </span>
+                <input
+                  maxLength={255}
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                />
               </label>
             </div>
             <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={() => incomeDialog.current?.close()} disabled={busy}>Batal</Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => incomeDialog.current?.close()}
+                disabled={busy}
+              >
+                Batal
+              </Button>
               <Button type="submit" disabled={busy || !funds.length}>
-                <ArrowUpRight size={17} /> {busy ? 'Mencatat...' : 'Catat pemasukan'}
+                <ArrowUpRight size={17} />{" "}
+                {busy ? "Mencatat..." : "Catat pemasukan"}
               </Button>
             </div>
           </form>
@@ -1760,9 +2531,9 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
               type="button"
               variant="secondary"
               onClick={() => {
-                setError(null)
-                setSuccess(null)
-                cashDialog.current?.showModal()
+                setError(null);
+                setSuccess(null);
+                cashDialog.current?.showModal();
               }}
               disabled={busy || unpaidBills.length === 0}
             >
@@ -1770,7 +2541,9 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
             </Button>
           }
         />
-        {unpaidBillsResource.error && <Notice>{unpaidBillsResource.error}</Notice>}
+        {unpaidBillsResource.error && (
+          <Notice>{unpaidBillsResource.error}</Notice>
+        )}
         {unpaidBillsResource.loading && !unpaidBillsResource.data ? (
           <LoadingState />
         ) : unpaidBills.length === 0 ? (
@@ -1784,7 +2557,7 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
             ref={cashDialog}
             aria-labelledby="cash-payment-dialog-title"
             onCancel={(event) => {
-              if (busy) event.preventDefault()
+              if (busy) event.preventDefault();
             }}
           >
             <div className="rbac-modal-head">
@@ -1797,8 +2570,8 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
                 type="button"
                 aria-label="Tutup pembayaran tunai"
                 onClick={() => {
-                  setError(null)
-                  cashDialog.current?.close()
+                  setError(null);
+                  cashDialog.current?.close();
                 }}
                 disabled={busy}
               >
@@ -1808,12 +2581,21 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
             {error && <Notice>{error}</Notice>}
             <div className="payment-filter-panel">
               <div className="payment-filter-heading">
-                <strong>Cari tagihan ({filteredUnpaidBills.length} dari {unpaidBills.length})</strong>
-                {(cashSearchQuery || cashBlockFilter !== 'ALL') && (
-                  <button type="button" className="payment-filter-reset" onClick={() => {
-                    setCashSearchQuery('')
-                    setCashBlockFilter('ALL')
-                  }}>Reset filter</button>
+                <strong>
+                  Cari tagihan ({filteredUnpaidBills.length} dari{" "}
+                  {unpaidBills.length})
+                </strong>
+                {(cashSearchQuery || cashBlockFilter !== "ALL") && (
+                  <button
+                    type="button"
+                    className="payment-filter-reset"
+                    onClick={() => {
+                      setCashSearchQuery("");
+                      setCashBlockFilter("ALL");
+                    }}
+                  >
+                    Reset filter
+                  </button>
                 )}
               </div>
               <div className="payment-filter-controls">
@@ -1826,36 +2608,52 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
                     aria-label="Cari tagihan tunai"
                   />
                   {cashSearchQuery && (
-                    <button type="button" onClick={() => setCashSearchQuery('')} aria-label="Hapus pencarian">
+                    <button
+                      type="button"
+                      onClick={() => setCashSearchQuery("")}
+                      aria-label="Hapus pencarian"
+                    >
                       <X size={13} />
                     </button>
                   )}
                 </label>
                 {availableCashBlocks.length > 1 && (
-                  <select value={cashBlockFilter} onChange={(event) => setCashBlockFilter(event.target.value)} aria-label="Filter blok tagihan">
+                  <select
+                    value={cashBlockFilter}
+                    onChange={(event) => setCashBlockFilter(event.target.value)}
+                    aria-label="Filter blok tagihan"
+                  >
                     <option value="ALL">Semua blok</option>
-                    {availableCashBlocks.map((block) => <option value={block} key={block}>Blok {block}</option>)}
+                    {availableCashBlocks.map((block) => (
+                      <option value={block} key={block}>
+                        Blok {block}
+                      </option>
+                    ))}
                   </select>
                 )}
               </div>
             </div>
             {filteredUnpaidBills.length === 0 ? (
-              <EmptyState title="Tagihan tidak ditemukan" description="Coba ubah kata kunci atau reset filter." />
+              <EmptyState
+                title="Tagihan tidak ditemukan"
+                description="Coba ubah kata kunci atau reset filter."
+              />
             ) : (
               <form className="form-grid" onSubmit={recordCash}>
                 <label className="field">
                   <span>Pilih rumah</span>
                   <select
-                    value={activeHouse ? String(activeHouse.houseId) : ''}
+                    value={activeHouse ? String(activeHouse.houseId) : ""}
                     onChange={(event) => {
-                      setSelectedHouseId(event.target.value)
-                      setSelectedCashBillId('')
+                      setSelectedHouseId(event.target.value);
+                      setSelectedCashBillId("");
                     }}
                     required
                   >
                     {housesWithUnpaid.map((house) => (
                       <option key={house.houseId} value={house.houseId}>
-                        {house.houseCode} · {house.headName} ({house.count} tagihan)
+                        {house.houseCode} · {house.headName} ({house.count}{" "}
+                        tagihan)
                       </option>
                     ))}
                   </select>
@@ -1863,8 +2661,12 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
                 <label className="field">
                   <span>Tagihan belum lunas</span>
                   <select
-                    value={selectedCashBill ? String(selectedCashBill.billId) : ''}
-                    onChange={(event) => setSelectedCashBillId(event.target.value)}
+                    value={
+                      selectedCashBill ? String(selectedCashBill.billId) : ""
+                    }
+                    onChange={(event) =>
+                      setSelectedCashBillId(event.target.value)
+                    }
                     required
                   >
                     {houseUnpaidBills.map((bill) => (
@@ -1876,7 +2678,14 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
                 </label>
                 <label className="field field-wide">
                   <span>Nominal diterima</span>
-                  <input value={selectedCashBill ? formatCurrency(selectedCashBill.amountDue) : ''} readOnly />
+                  <input
+                    value={
+                      selectedCashBill
+                        ? formatCurrency(selectedCashBill.amountDue)
+                        : ""
+                    }
+                    readOnly
+                  />
                 </label>
                 <div className="field-wide form-actions">
                   <Button
@@ -1887,8 +2696,13 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
                   >
                     Batal
                   </Button>
-                  <Button type="submit" variant="secondary" disabled={busy || !selectedCashBill}>
-                    <Wallet size={17} /> {busy ? 'Mencatat...' : 'Catat pembayaran tunai'}
+                  <Button
+                    type="submit"
+                    variant="secondary"
+                    disabled={busy || !selectedCashBill}
+                  >
+                    <Wallet size={17} />{" "}
+                    {busy ? "Mencatat..." : "Catat pembayaran tunai"}
                   </Button>
                 </div>
               </form>
@@ -1900,231 +2714,399 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
       <Card>
         <SectionTitle
           title="Iuran bulanan yang sudah dibayar"
-          description="Pembayaran tagihan iuran rutin yang sudah disetujui bendahara."
-          action={<span className="tiny-count">{filteredMonthlyPayments.length} pembayaran</span>}
+          description="Pembayaran tagihan iuran rutin yang sudah disetujui; status serah-terima ditampilkan per transaksi."
+          action={
+            <span className="tiny-count">
+              {filteredMonthlyPayments.length} pembayaran
+            </span>
+          }
         />
-        {approvedMonthlyResource.error && <Notice>{approvedMonthlyResource.error}</Notice>}
-        {approvedMonthlyResource.loading && !approvedMonthlyResource.data ? <LoadingState /> : (
-          approvedMonthlyPayments.length === 0 ? (
-            <EmptyState title="Belum ada iuran bulanan dibayar" description="Pembayaran iuran rutin yang disetujui akan muncul di sini." />
-          ) : (
-            <>
-              <div className="payment-filter-panel">
-                <div className="payment-filter-heading">
-                  <strong>Filter pembayaran ({filteredMonthlyPayments.length} dari {approvedMonthlyPayments.length})</strong>
-                  {(monthlySearchQuery || monthlyBlockFilter !== 'ALL' || monthlyPeriodFilter !== 'ALL') && (
-                    <button type="button" className="payment-filter-reset" onClick={() => {
-                      setMonthlySearchQuery('')
-                      setMonthlyBlockFilter('ALL')
-                      setMonthlyPeriodFilter('ALL')
-                    }}>Reset filter</button>
-                  )}
-                </div>
-                <div className="payment-filter-controls">
-                  <label className="payment-filter-search">
-                    <Search size={14} aria-hidden="true" />
-                    <input
-                      value={monthlySearchQuery}
-                      onChange={(event) => setMonthlySearchQuery(event.target.value)}
-                      placeholder="Cari rumah, pos, atau periode..."
-                      aria-label="Cari pembayaran iuran bulanan"
-                    />
-                    {monthlySearchQuery && (
-                      <button type="button" onClick={() => setMonthlySearchQuery('')} aria-label="Hapus pencarian">
-                        <X size={13} />
-                      </button>
-                    )}
-                  </label>
-                  {availableMonthlyBlocks.length > 1 && (
-                    <select value={monthlyBlockFilter} onChange={(event) => setMonthlyBlockFilter(event.target.value)} aria-label="Filter blok pembayaran">
-                      <option value="ALL">Semua blok</option>
-                      {availableMonthlyBlocks.map((block) => <option value={block} key={block}>Blok {block}</option>)}
-                    </select>
-                  )}
-                  {availableMonthlyPeriods.length > 1 && (
-                    <select value={monthlyPeriodFilter} onChange={(event) => setMonthlyPeriodFilter(event.target.value)} aria-label="Filter periode iuran">
-                      <option value="ALL">Semua periode</option>
-                      {availableMonthlyPeriods.map((period) => <option value={period} key={period}>{period}</option>)}
-                    </select>
-                  )}
-                </div>
+        {approvedMonthlyResource.error && (
+          <Notice>{approvedMonthlyResource.error}</Notice>
+        )}
+        {approvedMonthlyResource.loading && !approvedMonthlyResource.data ? (
+          <LoadingState />
+        ) : approvedMonthlyPayments.length === 0 ? (
+          <EmptyState
+            title="Belum ada iuran bulanan dibayar"
+            description="Pembayaran iuran rutin yang disetujui akan muncul di sini."
+          />
+        ) : (
+          <>
+            <div className="payment-filter-panel">
+              <div className="payment-filter-heading">
+                <strong>
+                  Filter pembayaran ({filteredMonthlyPayments.length} dari{" "}
+                  {approvedMonthlyPayments.length})
+                </strong>
+                {(monthlySearchQuery ||
+                  monthlyBlockFilter !== "ALL" ||
+                  monthlyPeriodFilter !== "ALL") && (
+                  <button
+                    type="button"
+                    className="payment-filter-reset"
+                    onClick={() => {
+                      setMonthlySearchQuery("");
+                      setMonthlyBlockFilter("ALL");
+                      setMonthlyPeriodFilter("ALL");
+                    }}
+                  >
+                    Reset filter
+                  </button>
+                )}
               </div>
-              {filteredMonthlyPayments.length === 0 ? (
-                <EmptyState title="Pembayaran tidak ditemukan" description="Coba ubah kata kunci atau reset filter." />
-              ) : (
-                <div className="activity-list">
-                  {filteredMonthlyPayments.map((payment) => (
-                    <article className="activity-row" key={payment.id}>
-                      <span className="activity-icon activity-approved"><Check size={17} /></span>
-                      <div className="activity-main">
-                        <strong>{payment.houseCode ?? 'Rumah'} · {payment.fundName}</strong>
-                        <span>Periode {payment.periodKey ?? '—'} · Disetujui {formatDate(payment.verifiedAt ?? payment.createdAt)}</span>
-                      </div>
-                      <div className="activity-amount">
-                        <strong>{formatCurrency(payment.amountPaid)}</strong>
-                        <StatusBadge status="APPROVED" />
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </>
-          )
+              <div className="payment-filter-controls">
+                <label className="payment-filter-search">
+                  <Search size={14} aria-hidden="true" />
+                  <input
+                    value={monthlySearchQuery}
+                    onChange={(event) =>
+                      setMonthlySearchQuery(event.target.value)
+                    }
+                    placeholder="Cari rumah, pos, atau periode..."
+                    aria-label="Cari pembayaran iuran bulanan"
+                  />
+                  {monthlySearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setMonthlySearchQuery("")}
+                      aria-label="Hapus pencarian"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </label>
+                {availableMonthlyBlocks.length > 1 && (
+                  <select
+                    value={monthlyBlockFilter}
+                    onChange={(event) =>
+                      setMonthlyBlockFilter(event.target.value)
+                    }
+                    aria-label="Filter blok pembayaran"
+                  >
+                    <option value="ALL">Semua blok</option>
+                    {availableMonthlyBlocks.map((block) => (
+                      <option value={block} key={block}>
+                        Blok {block}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {availableMonthlyPeriods.length > 1 && (
+                  <select
+                    value={monthlyPeriodFilter}
+                    onChange={(event) =>
+                      setMonthlyPeriodFilter(event.target.value)
+                    }
+                    aria-label="Filter periode iuran"
+                  >
+                    <option value="ALL">Semua periode</option>
+                    {availableMonthlyPeriods.map((period) => (
+                      <option value={period} key={period}>
+                        {period}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+            {filteredMonthlyPayments.length === 0 ? (
+              <EmptyState
+                title="Pembayaran tidak ditemukan"
+                description="Coba ubah kata kunci atau reset filter."
+              />
+            ) : (
+              <div className="activity-list">
+                {filteredMonthlyPayments.map((payment) => (
+                  <article className="activity-row" key={payment.id}>
+                    <span className="activity-icon activity-approved">
+                      <Check size={17} />
+                    </span>
+                    <div className="activity-main">
+                      <strong>
+                        {payment.houseCode ?? "Rumah"} · {payment.fundName}
+                      </strong>
+                      <span>
+                        Periode {payment.periodKey ?? "—"} · Disetujui{" "}
+                        {formatDate(payment.verifiedAt ?? payment.createdAt)} ·{" "}
+                        {payment.treasuryReceivedAt
+                          ? "Diterima Bendahara utama"
+                          : "Menunggu serah terima"}
+                      </span>
+                    </div>
+                    <div className="activity-amount">
+                      <strong>{formatCurrency(payment.amountPaid)}</strong>
+                      <StatusBadge status="APPROVED" />
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </Card>
     </div>
-  )
+  );
 }
 
-function ArrearsPanel({ compact = false }: { compact?: boolean }) {
-  const { user } = useAuth()
-  const resource = useResource<HouseArrears[]>('/api/ketua/houses/arrears')
-  const houseDialog = useRef<HTMLDialogElement>(null)
-  const [editingHouse, setEditingHouse] = useState<HouseArrears | null>(null)
-  const [formKey, setFormKey] = useState(0)
-  const [updatingHouseId, setUpdatingHouseId] = useState<number | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedBlock, setSelectedBlock] = useState('ALL')
-  const [selectedOccupancy, setSelectedOccupancy] = useState<string>('ALL')
-  const [selectedDocFilter, setSelectedDocFilter] = useState<string>('ALL')
-  const [verifyingHouse, setVerifyingHouse] = useState<HouseArrears | null>(null)
-  const [deletingHouse, setDeletingHouse] = useState<HouseArrears | null>(null)
-  const [managingTenantsHouse, setManagingTenantsHouse] = useState<HouseArrears | null>(null)
-  const verifyDocsDialog = useRef<HTMLDialogElement>(null)
-  const deleteWargaDialog = useRef<HTMLDialogElement>(null)
+function ArrearsPanel({
+  compact = false,
+  onResidentDocumentReviewed,
+}: {
+  compact?: boolean;
+  onResidentDocumentReviewed?: () => Promise<void>;
+}) {
+  const { user } = useAuth();
+  const resource = useResource<HouseArrears[]>("/api/ketua/houses/arrears");
+  const houseDialog = useRef<HTMLDialogElement>(null);
+  const [editingHouse, setEditingHouse] = useState<HouseArrears | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const [updatingHouseId, setUpdatingHouseId] = useState<number | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedBlock, setSelectedBlock] = useState("ALL");
+  const [selectedOccupancy, setSelectedOccupancy] = useState<string>("ALL");
+  const [selectedDocFilter, setSelectedDocFilter] = useState<string>("ALL");
+  const [selectedDigitalReviewGroup, setSelectedDigitalReviewGroup] = useState<
+    "PENDING" | "OTHER"
+  >("PENDING");
+  const [verifyingHouse, setVerifyingHouse] = useState<HouseArrears | null>(
+    null,
+  );
+  const [deletingHouse, setDeletingHouse] = useState<HouseArrears | null>(null);
+  const [managingTenantsHouse, setManagingTenantsHouse] =
+    useState<HouseArrears | null>(null);
+  const verifyDocsDialog = useRef<HTMLDialogElement>(null);
+  const deleteWargaDialog = useRef<HTMLDialogElement>(null);
+  const isSecretaryDocumentReview = user?.role === "SEKRETARIS" && !compact;
+  const {
+    data: pendingDocuments,
+    error: pendingDocumentsError,
+    loading: pendingDocumentsLoading,
+    reload: reloadPendingDocuments,
+  } = useResource<ResidentDocument[]>(
+    isSecretaryDocumentReview
+      ? "/api/sekretaris/resident-documents/pending"
+      : null,
+  );
+  useEffect(() => {
+    if (!isSecretaryDocumentReview) return;
 
-  const rows = resource.data ?? []
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") {
+        void reloadPendingDocuments();
+      }
+    };
+    const intervalId = window.setInterval(refreshIfVisible, 30_000);
+    window.addEventListener("focus", refreshIfVisible);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshIfVisible);
+    };
+  }, [isSecretaryDocumentReview, reloadPendingDocuments]);
+
+  const rows = resource.data ?? [];
+  const hasPendingDocumentsData =
+    isSecretaryDocumentReview &&
+    !pendingDocumentsError &&
+    pendingDocuments !== null;
+  const pendingDocumentsByHouse = new Map<number, ResidentDocument[]>();
+  for (const document of pendingDocuments ?? []) {
+    const houseDocuments = pendingDocumentsByHouse.get(document.houseId) ?? [];
+    houseDocuments.push(document);
+    pendingDocumentsByHouse.set(document.houseId, houseDocuments);
+  }
 
   // Ambil daftar blok unik dari data rumah
-  const availableBlocks = Array.from(new Set(rows.map((r) => r.blockCode).filter(Boolean))).sort()
+  const availableBlocks = Array.from(
+    new Set(rows.map((r) => r.blockCode).filter(Boolean)),
+  ).sort();
 
   // Filter data berdasarkan blok, status hunian, kelengkapan berkas, dan kata kunci pencarian
   const filteredRows = rows.filter((row) => {
-    if (selectedBlock !== 'ALL' && row.blockCode !== selectedBlock) {
-      return false
+    if (selectedBlock !== "ALL" && row.blockCode !== selectedBlock) {
+      return false;
     }
-    if (selectedOccupancy !== 'ALL' && row.occupancyStatus !== selectedOccupancy) {
-      return false
+    if (
+      selectedOccupancy !== "ALL" &&
+      row.occupancyStatus !== selectedOccupancy
+    ) {
+      return false;
     }
-    if (selectedDocFilter !== 'ALL') {
-      const isComplete = Boolean(row.ktpVerified && row.kkVerified)
-      if (selectedDocFilter === 'VERIFIED' && !isComplete) return false
-      if (selectedDocFilter === 'UNVERIFIED' && isComplete) return false
+    if (selectedDocFilter !== "ALL") {
+      const isComplete = Boolean(row.ktpVerified && row.kkVerified);
+      if (selectedDocFilter === "VERIFIED" && !isComplete) return false;
+      if (selectedDocFilter === "UNVERIFIED" && isComplete) return false;
     }
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim()
-      const matchCode = row.houseCode.toLowerCase().includes(q)
-      const matchBlock = row.blockCode.toLowerCase().includes(q)
-      const matchNum = row.houseNumber.toLowerCase().includes(q)
-      const matchHead = row.headName.toLowerCase().includes(q)
-      return matchCode || matchBlock || matchNum || matchHead
+      const q = searchQuery.toLowerCase().trim();
+      const matchCode = row.houseCode.toLowerCase().includes(q);
+      const matchBlock = row.blockCode.toLowerCase().includes(q);
+      const matchNum = row.houseNumber.toLowerCase().includes(q);
+      const matchHead = row.headName.toLowerCase().includes(q);
+      return matchCode || matchBlock || matchNum || matchHead;
     }
-    return true
-  })
+    return true;
+  });
 
-  const visibleRows = compact ? filteredRows.slice(0, 5) : filteredRows
-  const permission = user?.menus.find((menu) => menu.key === 'arrears')
-  const isManagerRole = user?.role === 'SEKRETARIS' || user?.role === 'KETUA' || user?.role === 'ADMIN'
-  const canCreate = !compact && Boolean(permission?.canCreate || isManagerRole)
-  const canUpdate = !compact && Boolean(permission?.canUpdate || isManagerRole)
-  const canDelete = !compact && Boolean(permission?.canDelete || isManagerRole)
-  const canManageTenants = !compact
-    && Boolean(permission?.canUpdate)
-    && (user?.role === 'SEKRETARIS' || user?.role === 'ADMIN')
+  const pendingReviewRows = hasPendingDocumentsData
+    ? filteredRows.filter((row) => pendingDocumentsByHouse.has(row.houseId))
+    : [];
+  const otherRows = hasPendingDocumentsData
+    ? filteredRows.filter((row) => !pendingDocumentsByHouse.has(row.houseId))
+    : filteredRows;
+  const groupedRows = hasPendingDocumentsData
+    ? selectedDigitalReviewGroup === "PENDING"
+      ? pendingReviewRows
+      : otherRows
+    : filteredRows;
+  const visibleRows = compact ? filteredRows.slice(0, 5) : groupedRows;
+  const documentsLoading =
+    isSecretaryDocumentReview && pendingDocumentsLoading && !pendingDocuments;
+
+  async function refreshPendingDocuments() {
+    await Promise.all([
+      reloadPendingDocuments(),
+      onResidentDocumentReviewed?.(),
+    ]);
+  }
+  const permission = user?.menus.find((menu) => menu.key === "arrears");
+  const isManagerRole =
+    user?.role === "SEKRETARIS" ||
+    user?.role === "KETUA" ||
+    user?.role === "ADMIN";
+  const canCreate = !compact && Boolean(permission?.canCreate || isManagerRole);
+  const canUpdate = !compact && Boolean(permission?.canUpdate || isManagerRole);
+  const canDelete = !compact && Boolean(permission?.canDelete || isManagerRole);
+  const canManageTenants =
+    !compact &&
+    Boolean(permission?.canUpdate) &&
+    (user?.role === "SEKRETARIS" || user?.role === "ADMIN");
   const canResetWargaPasswords = Boolean(
-    user?.menus.find((menu) => menu.key === 'user_password_reset')?.canCreate,
-  )
-  const canExport = !compact && canExportDocuments(user)
+    user?.menus.find((menu) => menu.key === "user_password_reset")?.canCreate,
+  );
+  const canExport = !compact && canExportDocuments(user);
 
   function openHouseForm(house: HouseArrears | null = null) {
-    setEditingHouse(house)
-    setFormKey((current) => current + 1)
-    setActionError(null)
-    setActionSuccess(null)
-    houseDialog.current?.showModal()
+    setEditingHouse(house);
+    setFormKey((current) => current + 1);
+    setActionError(null);
+    setActionSuccess(null);
+    houseDialog.current?.showModal();
   }
 
   async function setHouseActive(house: HouseArrears, isActive: boolean) {
-    const action = isActive ? 'mengaktifkan' : 'menonaktifkan'
-    if (!isActive && !window.confirm(`Nonaktifkan rumah ${house.houseCode}? Riwayat tagihan dan pembayaran tetap disimpan.`)) {
-      return
+    const action = isActive ? "mengaktifkan" : "menonaktifkan";
+    if (
+      !isActive &&
+      !window.confirm(
+        `Nonaktifkan rumah ${house.houseCode}? Riwayat tagihan dan pembayaran tetap disimpan.`,
+      )
+    ) {
+      return;
     }
-    setUpdatingHouseId(house.houseId)
-    setActionError(null)
-    setActionSuccess(null)
+    setUpdatingHouseId(house.houseId);
+    setActionError(null);
+    setActionSuccess(null);
     try {
-      const { error } = await getSupabase().rpc('set_house_active', {
+      const { error } = await getSupabase().rpc("set_house_active", {
         requested_house_id: house.houseId,
         requested_is_active: isActive,
-      })
-      if (error) throw error
-      setActionSuccess(`Rumah ${house.houseCode} berhasil ${action}.`)
-      await resource.reload()
+      });
+      if (error) throw error;
+      setActionSuccess(`Rumah ${house.houseCode} berhasil ${action}.`);
+      await resource.reload();
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : `Gagal ${action} rumah.`)
+      setActionError(
+        reason instanceof Error ? reason.message : `Gagal ${action} rumah.`,
+      );
     } finally {
-      setUpdatingHouseId(null)
+      setUpdatingHouseId(null);
     }
   }
 
   async function regenerateClaimCode(house: HouseArrears) {
     const confirmMsg = house.hasAccount
       ? `Buat kode klaim baru untuk ${house.houseCode}? Untuk mereset password akun aktif, gunakan tombol Reset password.`
-      : `Buat ulang kode klaim untuk rumah ${house.houseCode}?`
-    if (!window.confirm(confirmMsg)) return
+      : `Buat ulang kode klaim untuk rumah ${house.houseCode}?`;
+    if (!window.confirm(confirmMsg)) return;
 
-    setUpdatingHouseId(house.houseId)
-    setActionError(null)
-    setActionSuccess(null)
+    setUpdatingHouseId(house.houseId);
+    setActionError(null);
+    setActionSuccess(null);
     try {
-      const { data: newCode, error } = await getSupabase().rpc('regenerate_house_claim_code', {
-        requested_house_id: house.houseId,
-      })
-      if (error) throw error
-      setActionSuccess(`Kode klaim baru untuk rumah ${house.houseCode}: ${String(newCode)}`)
-      await resource.reload()
+      const { data: newCode, error } = await getSupabase().rpc(
+        "regenerate_house_claim_code",
+        {
+          requested_house_id: house.houseId,
+        },
+      );
+      if (error) throw error;
+      setActionSuccess(
+        `Kode klaim baru untuk rumah ${house.houseCode}: ${String(newCode)}`,
+      );
+      await resource.reload();
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : 'Gagal membuat kode klaim baru.')
+      setActionError(
+        reason instanceof Error
+          ? reason.message
+          : "Gagal membuat kode klaim baru.",
+      );
     } finally {
-      setUpdatingHouseId(null)
+      setUpdatingHouseId(null);
     }
   }
 
   async function resetOwnerPassword(house: HouseArrears) {
     if (!house.wargaId) {
-      setActionError(`Data warga untuk rumah ${house.houseCode} tidak ditemukan.`)
-      return
+      setActionError(
+        `Data warga untuk rumah ${house.houseCode} tidak ditemukan.`,
+      );
+      return;
     }
-    if (!window.confirm(`Reset password akun warga pemilik rumah ${house.houseCode}? Password sementara harus disampaikan secara pribadi.`)) {
-      return
+    if (
+      !window.confirm(
+        `Reset password akun warga pemilik rumah ${house.houseCode}? Password sementara harus disampaikan secara pribadi.`,
+      )
+    ) {
+      return;
     }
 
-    setUpdatingHouseId(house.houseId)
-    setActionError(null)
-    setActionSuccess(null)
+    setUpdatingHouseId(house.houseId);
+    setActionError(null);
+    setActionSuccess(null);
     try {
       const result = await api<{ temporaryPassword: string }>(
         `/api/sekretaris/warga/${house.wargaId}/reset-password`,
-        { method: 'POST' },
-      )
-      setActionSuccess(`Password akun warga ${house.houseCode} berhasil direset. Password sementara: ${result.temporaryPassword}. Sampaikan secara pribadi dan minta warga menggantinya saat masuk.`)
+        { method: "POST" },
+      );
+      setActionSuccess(
+        `Password akun warga ${house.houseCode} berhasil direset. Password sementara: ${result.temporaryPassword}. Sampaikan secara pribadi dan minta warga menggantinya saat masuk.`,
+      );
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : `Password warga ${house.houseCode} gagal direset.`)
+      setActionError(
+        reason instanceof Error
+          ? reason.message
+          : `Password warga ${house.houseCode} gagal direset.`,
+      );
     } finally {
-      setUpdatingHouseId(null)
+      setUpdatingHouseId(null);
     }
   }
 
   async function copyPureClaimCode(house: HouseArrears) {
-    if (!house.claimCode) return
+    if (!house.claimCode) return;
     try {
-      await navigator.clipboard.writeText(house.claimCode)
-      setActionSuccess(`Kode klaim ${house.claimCode} (rumah ${house.houseCode}) berhasil disalin.`)
-      setActionError(null)
+      await navigator.clipboard.writeText(house.claimCode);
+      setActionSuccess(
+        `Kode klaim ${house.claimCode} (rumah ${house.houseCode}) berhasil disalin.`,
+      );
+      setActionError(null);
     } catch {
-      setActionError(`Kode klaim ${house.houseCode}: ${house.claimCode} (salin manual).`)
+      setActionError(
+        `Kode klaim ${house.houseCode}: ${house.claimCode} (salin manual).`,
+      );
     }
   }
 
@@ -2133,12 +3115,23 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
       <SectionTitle
         title="Administrasi warga & rekap rumah"
         description="Kelola data hunian, verifikasi berkas administrasi (KTP & KK), dan status tagihan kas."
-        action={(
+        action={
           <div className="arrears-heading-actions">
-            <span className="tiny-count">{filteredRows.length} dari {rows.length} rumah</span>
+            <span className="tiny-count">
+              {visibleRows.length} dari {rows.length} rumah
+            </span>
             {!compact && rows.length > 0 && (
-              <span className="tiny-count" style={{ color: '#15803d', background: '#dcfce7', borderColor: '#bbf7d0', fontWeight: 600 }}>
-                ✓ {rows.filter((r) => r.ktpVerified && r.kkVerified).length} Berkas Lengkap
+              <span
+                className="tiny-count"
+                style={{
+                  color: "#15803d",
+                  background: "#dcfce7",
+                  borderColor: "#bbf7d0",
+                  fontWeight: 600,
+                }}
+              >
+                ✓ {rows.filter((r) => r.ktpVerified && r.kkVerified).length}{" "}
+                Berkas Lengkap
               </span>
             )}
             {canExport && filteredRows.length > 0 && (
@@ -2164,61 +3157,82 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
               </>
             )}
             {canCreate && (
-              <Button className="button-small" type="button" onClick={() => openHouseForm()}>
+              <Button
+                className="button-small"
+                type="button"
+                onClick={() => openHouseForm()}
+              >
                 <Plus size={15} /> Tambah rumah
               </Button>
             )}
           </div>
-        )}
+        }
       />
       {resource.error && <Notice>{resource.error}</Notice>}
+      {pendingDocumentsError && (
+        <Notice>
+          {pendingDocumentsError} Daftar rumah ditampilkan tanpa pemisahan
+          status dokumen digital.
+        </Notice>
+      )}
       {actionError && <Notice>{actionError}</Notice>}
       {actionSuccess && <Notice variant="success">{actionSuccess}</Notice>}
 
       {!compact && rows.length > 0 && (
         <div
           style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: '10px',
-            marginBottom: '16px',
-            padding: '10px 14px',
-            borderRadius: '10px',
-            background: '#f8faf9',
-            border: '1px solid #e2e8e4',
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "10px",
+            marginBottom: "16px",
+            padding: "10px 14px",
+            borderRadius: "10px",
+            background: "#f8faf9",
+            border: "1px solid #e2e8e4",
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 200px', position: 'relative' }}>
-            <Search size={15} style={{ color: '#687e72', position: 'absolute', left: '10px' }} />
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              flex: "1 1 200px",
+              position: "relative",
+            }}
+          >
+            <Search
+              size={15}
+              style={{ color: "#687e72", position: "absolute", left: "10px" }}
+            />
             <input
               type="text"
               placeholder="Cari nomor/blok rumah atau nama warga..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
-                width: '100%',
-                paddingLeft: '32px',
-                paddingRight: '10px',
-                height: '34px',
-                fontSize: '12px',
-                borderRadius: '8px',
-                border: '1px solid #ccd8d1',
-                background: '#ffffff',
+                width: "100%",
+                paddingLeft: "32px",
+                paddingRight: "10px",
+                height: "34px",
+                fontSize: "12px",
+                borderRadius: "8px",
+                border: "1px solid #ccd8d1",
+                background: "#ffffff",
               }}
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => setSearchQuery("")}
                 style={{
-                  position: 'absolute',
-                  right: '8px',
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#83958b',
-                  cursor: 'pointer',
-                  padding: '2px',
+                  position: "absolute",
+                  right: "8px",
+                  background: "transparent",
+                  border: "none",
+                  color: "#83958b",
+                  cursor: "pointer",
+                  padding: "2px",
                 }}
                 title="Hapus pencarian"
               >
@@ -2228,47 +3242,57 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
           </div>
 
           {availableBlocks.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ fontSize: '11px', color: '#687e72', fontWeight: 600 }}>Filter Blok:</span>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              <span
+                style={{ fontSize: "11px", color: "#687e72", fontWeight: 600 }}
+              >
+                Filter Blok:
+              </span>
               <select
                 value={selectedBlock}
                 onChange={(e) => setSelectedBlock(e.target.value)}
                 style={{
-                  height: '34px',
-                  fontSize: '12px',
-                  borderRadius: '8px',
-                  border: '1px solid #ccd8d1',
-                  background: '#ffffff',
-                  padding: '0 8px',
-                  cursor: 'pointer',
+                  height: "34px",
+                  fontSize: "12px",
+                  borderRadius: "8px",
+                  border: "1px solid #ccd8d1",
+                  background: "#ffffff",
+                  padding: "0 8px",
+                  cursor: "pointer",
                 }}
               >
                 <option value="ALL">Semua Blok ({rows.length})</option>
                 {availableBlocks.map((blk) => {
-                  const countInBlock = rows.filter((r) => r.blockCode === blk).length
+                  const countInBlock = rows.filter(
+                    (r) => r.blockCode === blk,
+                  ).length;
                   return (
                     <option key={blk} value={blk}>
                       Blok {blk} ({countInBlock})
                     </option>
-                  )
+                  );
                 })}
               </select>
             </div>
           )}
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '11px', color: '#687e72', fontWeight: 600 }}>Status Hunian:</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <span
+              style={{ fontSize: "11px", color: "#687e72", fontWeight: 600 }}
+            >
+              Status Hunian:
+            </span>
             <select
               value={selectedOccupancy}
               onChange={(e) => setSelectedOccupancy(e.target.value)}
               style={{
-                height: '34px',
-                fontSize: '12px',
-                borderRadius: '8px',
-                border: '1px solid #ccd8d1',
-                background: '#ffffff',
-                padding: '0 8px',
-                cursor: 'pointer',
+                height: "34px",
+                fontSize: "12px",
+                borderRadius: "8px",
+                border: "1px solid #ccd8d1",
+                background: "#ffffff",
+                padding: "0 8px",
+                cursor: "pointer",
               }}
             >
               <option value="ALL">Semua Hunian</option>
@@ -2278,19 +3302,23 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
             </select>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '11px', color: '#687e72', fontWeight: 600 }}>Berkas KTP/KK:</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <span
+              style={{ fontSize: "11px", color: "#687e72", fontWeight: 600 }}
+            >
+              Berkas KTP/KK:
+            </span>
             <select
               value={selectedDocFilter}
               onChange={(e) => setSelectedDocFilter(e.target.value)}
               style={{
-                height: '34px',
-                fontSize: '12px',
-                borderRadius: '8px',
-                border: '1px solid #ccd8d1',
-                background: '#ffffff',
-                padding: '0 8px',
-                cursor: 'pointer',
+                height: "34px",
+                fontSize: "12px",
+                borderRadius: "8px",
+                border: "1px solid #ccd8d1",
+                background: "#ffffff",
+                padding: "0 8px",
+                cursor: "pointer",
               }}
             >
               <option value="ALL">Semua Berkas</option>
@@ -2301,48 +3329,160 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
         </div>
       )}
 
-      {resource.loading && !resource.data ? <LoadingState /> : !rows.length ? (
-        <EmptyState title="Belum ada data rumah" description="Tambahkan rumah untuk mulai mengelola rekap dan tagihannya." />
+      {isSecretaryDocumentReview &&
+        !pendingDocumentsError &&
+        !documentsLoading && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "8px",
+              marginBottom: "14px",
+            }}
+          >
+            <Button
+              type="button"
+              className="button-small"
+              variant={
+                selectedDigitalReviewGroup === "PENDING"
+                  ? undefined
+                  : "secondary"
+              }
+              onClick={() => setSelectedDigitalReviewGroup("PENDING")}
+              aria-pressed={selectedDigitalReviewGroup === "PENDING"}
+            >
+              Perlu verifikasi ({pendingReviewRows.length} rumah)
+            </Button>
+            <Button
+              type="button"
+              className="button-small"
+              variant={
+                selectedDigitalReviewGroup === "OTHER" ? undefined : "secondary"
+              }
+              onClick={() => setSelectedDigitalReviewGroup("OTHER")}
+              aria-pressed={selectedDigitalReviewGroup === "OTHER"}
+            >
+              Tidak ada yang menunggu ({otherRows.length} rumah)
+            </Button>
+          </div>
+        )}
+
+      {(resource.loading && !resource.data) || documentsLoading ? (
+        <LoadingState />
+      ) : !rows.length ? (
+        <EmptyState
+          title="Belum ada data rumah"
+          description="Tambahkan rumah untuk mulai mengelola rekap dan tagihannya."
+        />
       ) : !visibleRows.length ? (
         <EmptyState
-          title="Tidak ada rumah yang cocok"
-          description={`Tidak ditemukan rumah dengan kriteria filter/pencarian yang dipilih.`}
+          title={
+            isSecretaryDocumentReview &&
+            selectedDigitalReviewGroup === "PENDING"
+              ? "Tidak ada dokumen digital yang menunggu verifikasi"
+              : "Tidak ada rumah yang cocok"
+          }
+          description={
+            isSecretaryDocumentReview &&
+            selectedDigitalReviewGroup === "PENDING"
+              ? "Rumah yang memiliki dokumen digital tertunda akan muncul di kelompok ini."
+              : "Tidak ditemukan rumah dengan kriteria filter/pencarian yang dipilih."
+          }
         />
       ) : (
         <div className="arrears-list">
           {visibleRows.map((row) => (
-            <div className={`arrears-row${row.isActive ? '' : ' arrears-row-inactive'}`} key={row.houseId}>
+            <div
+              className={`arrears-row${row.isActive ? "" : " arrears-row-inactive"}`}
+              key={row.houseId}
+            >
               <span className="house-avatar">{row.houseCode.slice(0, 1)}</span>
               <div className="arrears-house">
-                <strong>{row.houseCode}</strong>
+                <strong>
+                  {row.houseCode}
+                  {hasPendingDocumentsData &&
+                    pendingDocumentsByHouse.has(row.houseId) && (
+                      <span
+                        className="doc-badge doc-badge-pending"
+                        style={{ marginLeft: "6px" }}
+                      >
+                        {pendingDocumentsByHouse.get(row.houseId)?.length ?? 0}{" "}
+                        digital menunggu
+                      </span>
+                    )}
+                </strong>
                 <span>{row.headName}</span>
+                {hasPendingDocumentsData &&
+                  pendingDocumentsByHouse.has(row.houseId) && (
+                    <small style={{ color: "#b45309" }}>
+                      Menunggu:{" "}
+                      {(pendingDocumentsByHouse.get(row.houseId) ?? [])
+                        .map(
+                          (document) =>
+                            `${document.documentType} ${document.residentName} (${document.residentType === "TENANT" ? "Penyewa" : "Pemilik"})`,
+                        )
+                        .join(", ")}
+                    </small>
+                  )}
                 <span className="house-occupancy-label">
-                  {row.occupancyStatus === 'RENTED'
-                    ? 'Dikontrakan'
-                    : row.occupancyStatus === 'VACANT'
-                      ? 'Belum dihuni'
-                      : 'Dihuni pemilik'}
-                  {row.hasAccount && !row.claimCode ? ' · Akun aktif' : ''}
+                  {row.occupancyStatus === "RENTED"
+                    ? "Dikontrakan"
+                    : row.occupancyStatus === "VACANT"
+                      ? "Belum dihuni"
+                      : "Dihuni pemilik"}
+                  {row.hasAccount && !row.claimCode ? " · Akun aktif" : ""}
                 </span>
-                <span style={{ display: 'inline-flex', gap: '4px', flexWrap: 'wrap', marginTop: '2px' }}>
-                  <span className={`doc-badge ${row.ktpVerified ? 'doc-badge-verified' : 'doc-badge-pending'}`} title={row.ktpVerified ? 'KTP sudah diverifikasi Sekretaris' : 'KTP belum diserahkan'}>
-                    KTP {row.ktpVerified ? '✓' : '—'}
+                <span
+                  style={{
+                    display: "inline-flex",
+                    gap: "4px",
+                    flexWrap: "wrap",
+                    marginTop: "2px",
+                  }}
+                >
+                  <span
+                    className={`doc-badge ${row.ktpVerified ? "doc-badge-verified" : "doc-badge-pending"}`}
+                    title={
+                      row.ktpVerified
+                        ? "KTP sudah diverifikasi Sekretaris"
+                        : "KTP belum diserahkan"
+                    }
+                  >
+                    KTP {row.ktpVerified ? "✓" : "—"}
                   </span>
-                  <span className={`doc-badge ${row.kkVerified ? 'doc-badge-verified' : 'doc-badge-pending'}`} title={row.kkVerified ? 'KK sudah diverifikasi Sekretaris' : 'KK belum diserahkan'}>
-                    KK {row.kkVerified ? '✓' : '—'}
+                  <span
+                    className={`doc-badge ${row.kkVerified ? "doc-badge-verified" : "doc-badge-pending"}`}
+                    title={
+                      row.kkVerified
+                        ? "KK sudah diverifikasi Sekretaris"
+                        : "KK belum diserahkan"
+                    }
+                  >
+                    KK {row.kkVerified ? "✓" : "—"}
                   </span>
                 </span>
 
                 {/* Kontak Telepon: Pemilik dan Pengontrak / Warga */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '4px' }}>
-                  {row.occupancyStatus === 'RENTED' ? (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "3px",
+                    marginTop: "4px",
+                  }}
+                >
+                  {row.occupancyStatus === "RENTED" ? (
                     <>
                       {/* Kontak Pemilik Rumah */}
-                      <span className="house-owner-badge" style={{ margin: 0 }} title="Kontak Pemilik Rumah (Yang Mengontrakkan)">
-                        <strong>Pemilik:</strong>{' '}
+                      <span
+                        className="house-owner-badge"
+                        style={{ margin: 0 }}
+                        title="Kontak Pemilik Rumah (Yang Mengontrakkan)"
+                      >
+                        <strong>Pemilik:</strong>{" "}
                         {row.ownerPhone ? (
                           <a
-                            href={`https://wa.me/${row.ownerPhone.replace(/[^0-9]/g, '').replace(/^0/, '62')}`}
+                            href={`https://wa.me/${row.ownerPhone.replace(/[^0-9]/g, "").replace(/^0/, "62")}`}
                             target="_blank"
                             rel="noreferrer"
                             className="wa-link"
@@ -2350,16 +3490,22 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
                             <MessageCircle size={12} /> {row.ownerPhone}
                           </a>
                         ) : (
-                          <i style={{ color: '#b45309', fontSize: '11px' }}>Belum ada no HP</i>
+                          <i style={{ color: "#b45309", fontSize: "11px" }}>
+                            Belum ada no HP
+                          </i>
                         )}
                       </span>
 
                       {/* Kontak Warga yang Mengontrak */}
-                      <span className="house-contact-badge" style={{ margin: 0 }} title="Kontak Warga yang Mengontrak">
-                        <strong>Pengontrak:</strong>{' '}
+                      <span
+                        className="house-contact-badge"
+                        style={{ margin: 0 }}
+                        title="Kontak Warga yang Mengontrak"
+                      >
+                        <strong>Pengontrak:</strong>{" "}
                         {row.phone ? (
                           <a
-                            href={`https://wa.me/${row.phone.replace(/[^0-9]/g, '').replace(/^0/, '62')}`}
+                            href={`https://wa.me/${row.phone.replace(/[^0-9]/g, "").replace(/^0/, "62")}`}
                             target="_blank"
                             rel="noreferrer"
                             className="wa-link"
@@ -2368,9 +3514,21 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
                             <MessageCircle size={12} /> {row.phone}
                           </a>
                         ) : row.phoneMasked ? (
-                          <span><Phone size={11} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '2px' }} />{row.phoneMasked}</span>
+                          <span>
+                            <Phone
+                              size={11}
+                              style={{
+                                display: "inline",
+                                verticalAlign: "middle",
+                                marginRight: "2px",
+                              }}
+                            />
+                            {row.phoneMasked}
+                          </span>
                         ) : (
-                          <i style={{ color: '#83958b', fontSize: '11px' }}>Belum ada no HP</i>
+                          <i style={{ color: "#83958b", fontSize: "11px" }}>
+                            Belum ada no HP
+                          </i>
                         )}
                       </span>
                     </>
@@ -2378,11 +3536,15 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
                     <>
                       {/* Dihuni Pemilik */}
                       {(row.phone || row.phoneMasked) && (
-                        <span className="house-contact-badge" style={{ margin: 0 }} title="Kontak Warga / Penghuni">
-                          <strong>Warga:</strong>{' '}
+                        <span
+                          className="house-contact-badge"
+                          style={{ margin: 0 }}
+                          title="Kontak Warga / Penghuni"
+                        >
+                          <strong>Warga:</strong>{" "}
                           {row.phone ? (
                             <a
-                              href={`https://wa.me/${row.phone.replace(/[^0-9]/g, '').replace(/^0/, '62')}`}
+                              href={`https://wa.me/${row.phone.replace(/[^0-9]/g, "").replace(/^0/, "62")}`}
                               target="_blank"
                               rel="noreferrer"
                               className="wa-link"
@@ -2391,16 +3553,30 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
                               <MessageCircle size={12} /> {row.phone}
                             </a>
                           ) : (
-                            <span><Phone size={11} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '2px' }} />{row.phoneMasked}</span>
+                            <span>
+                              <Phone
+                                size={11}
+                                style={{
+                                  display: "inline",
+                                  verticalAlign: "middle",
+                                  marginRight: "2px",
+                                }}
+                              />
+                              {row.phoneMasked}
+                            </span>
                           )}
                         </span>
                       )}
                       {/* Rumah Belum Dihuni tapi ada Kontak Pemilik */}
-                      {row.occupancyStatus === 'VACANT' && row.ownerPhone && (
-                        <span className="house-owner-badge" style={{ margin: 0 }} title="Kontak Pemilik">
-                          <strong>Pemilik:</strong>{' '}
+                      {row.occupancyStatus === "VACANT" && row.ownerPhone && (
+                        <span
+                          className="house-owner-badge"
+                          style={{ margin: 0 }}
+                          title="Kontak Pemilik"
+                        >
+                          <strong>Pemilik:</strong>{" "}
                           <a
-                            href={`https://wa.me/${row.ownerPhone.replace(/[^0-9]/g, '').replace(/^0/, '62')}`}
+                            href={`https://wa.me/${row.ownerPhone.replace(/[^0-9]/g, "").replace(/^0/, "62")}`}
                             target="_blank"
                             rel="noreferrer"
                             className="wa-link"
@@ -2414,39 +3590,56 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
                 </div>
 
                 {!compact && row.claimCode && (
-                  <span className="house-claim-badge" style={{ marginTop: '4px' }}>
+                  <span
+                    className="house-claim-badge"
+                    style={{ marginTop: "4px" }}
+                  >
                     Kode klaim: <b>{row.claimCode}</b>
                   </span>
                 )}
-                {!row.isActive && <span className="house-inactive-label">Rumah nonaktif</span>}
+                {!row.isActive && (
+                  <span className="house-inactive-label">Rumah nonaktif</span>
+                )}
               </div>
-              <div className="arrears-count">{row.outstandingBillCount}<small> tagihan</small></div>
-              <strong className={BigInt(row.outstandingAmount) > 0n ? 'amount-warn' : 'amount-ok'}>
+              <div className="arrears-count">
+                {row.outstandingBillCount}
+                <small> tagihan</small>
+              </div>
+              <strong
+                className={
+                  BigInt(row.outstandingAmount) > 0n
+                    ? "amount-warn"
+                    : "amount-ok"
+                }
+              >
                 {formatCurrency(row.outstandingAmount)}
               </strong>
               {(canUpdate || canDelete || canResetWargaPasswords) && (
                 <div className="arrears-actions">
-                  {canResetWargaPasswords && row.hasAccount && row.isActive && row.wargaId && (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="button-small"
-                      onClick={() => void resetOwnerPassword(row)}
-                      aria-label={`Reset password akun warga ${row.houseCode}`}
-                      disabled={updatingHouseId !== null}
-                      title="Atur password sementara untuk akun warga pemilik"
-                    >
-                      <KeyRound size={14} /> Reset password
-                    </Button>
-                  )}
+                  {canResetWargaPasswords &&
+                    row.hasAccount &&
+                    row.isActive &&
+                    row.wargaId && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="button-small"
+                        onClick={() => void resetOwnerPassword(row)}
+                        aria-label={`Reset password akun warga ${row.houseCode}`}
+                        disabled={updatingHouseId !== null}
+                        title="Atur password sementara untuk akun warga pemilik"
+                      >
+                        <KeyRound size={14} /> Reset password
+                      </Button>
+                    )}
                   {canUpdate && row.isActive && (
                     <Button
                       type="button"
                       variant="secondary"
                       className="button-small"
                       onClick={() => {
-                        setVerifyingHouse(row)
-                        verifyDocsDialog.current?.showModal()
+                        setVerifyingHouse(row);
+                        verifyDocsDialog.current?.showModal();
                       }}
                       aria-label={`Verifikasi berkas KTP & KK ${row.houseCode}`}
                       disabled={updatingHouseId !== null}
@@ -2455,18 +3648,20 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
                       <FileCheck size={14} /> Berkas
                     </Button>
                   )}
-                  {canManageTenants && row.isActive && row.occupancyStatus === 'RENTED' && (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="button-small"
-                      onClick={() => setManagingTenantsHouse(row)}
-                      aria-label={`Kelola akun penyewa rumah ${row.houseCode}`}
-                      disabled={updatingHouseId !== null}
-                    >
-                      <UsersRound size={14} /> Akun penyewa
-                    </Button>
-                  )}
+                  {canManageTenants &&
+                    row.isActive &&
+                    row.occupancyStatus === "RENTED" && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="button-small"
+                        onClick={() => setManagingTenantsHouse(row)}
+                        aria-label={`Kelola akun penyewa rumah ${row.houseCode}`}
+                        disabled={updatingHouseId !== null}
+                      >
+                        <UsersRound size={14} /> Akun penyewa
+                      </Button>
+                    )}
                   {row.claimCode && (
                     <Button
                       type="button"
@@ -2488,7 +3683,8 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
                       aria-label={`Buat kode klaim rumah ${row.houseCode}`}
                       disabled={updatingHouseId !== null}
                     >
-                      <KeyRound size={14} /> {row.claimCode ? 'Acak kode' : 'Reset kode'}
+                      <KeyRound size={14} />{" "}
+                      {row.claimCode ? "Acak kode" : "Reset kode"}
                     </Button>
                   )}
                   {canUpdate && (
@@ -2533,8 +3729,8 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
                       variant="danger"
                       className="button-small"
                       onClick={() => {
-                        setDeletingHouse(row)
-                        deleteWargaDialog.current?.showModal()
+                        setDeletingHouse(row);
+                        deleteWargaDialog.current?.showModal();
                       }}
                       aria-label={`Hapus warga ${row.houseCode}`}
                       disabled={updatingHouseId !== null}
@@ -2548,14 +3744,22 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
             </div>
           ))}
           {compact && rows.length > visibleRows.length && (
-            <p className="more-note">Menampilkan {visibleRows.length} dari {rows.length} rumah.</p>
+            <p className="more-note">
+              Menampilkan {visibleRows.length} dari {rows.length} rumah.
+            </p>
           )}
         </div>
       )}
-      <dialog className="rbac-modal" ref={houseDialog} aria-labelledby="house-form-title">
+      <dialog
+        className="rbac-modal"
+        ref={houseDialog}
+        aria-labelledby="house-form-title"
+      >
         <div className="rbac-modal-head">
           <div>
-            <h2 id="house-form-title">{editingHouse ? 'Ubah data rumah' : 'Tambah rumah'}</h2>
+            <h2 id="house-form-title">
+              {editingHouse ? "Ubah data rumah" : "Tambah rumah"}
+            </h2>
             <p>Kode rumah dibuat otomatis dari blok dan nomor rumah.</p>
           </div>
           <button
@@ -2571,27 +3775,34 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
           key={formKey}
           house={editingHouse}
           onSaved={async (message) => {
-            houseDialog.current?.close()
-            setActionSuccess(message)
-            setActionError(null)
-            await resource.reload()
+            houseDialog.current?.close();
+            setActionSuccess(message);
+            setActionError(null);
+            await resource.reload();
           }}
           onCancel={() => houseDialog.current?.close()}
         />
       </dialog>
-      <dialog className="rbac-modal" ref={verifyDocsDialog} aria-labelledby="verify-docs-title">
+      <dialog
+        className="rbac-modal"
+        ref={verifyDocsDialog}
+        aria-labelledby="verify-docs-title"
+      >
         <div className="rbac-modal-head">
           <div>
-            <h2 id="verify-docs-title">Verifikasi Berkas Kependudukan</h2>
-            <p>Konfirmasi berkas KTP dan KK yang telah diserahkan warga ke Sekretaris.</p>
+            <h2 id="verify-docs-title">Administrasi Berkas KTP & KK</h2>
+            <p>
+              Tinjau berkas digital atau catat penyerahan fisik per dokumen dan
+              per akun warga.
+            </p>
           </div>
           <button
             className="rbac-modal-close"
             type="button"
             aria-label="Tutup form verifikasi berkas"
             onClick={() => {
-              verifyDocsDialog.current?.close()
-              setVerifyingHouse(null)
+              verifyDocsDialog.current?.close();
+              setVerifyingHouse(null);
             }}
           >
             <X size={18} />
@@ -2601,16 +3812,18 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
           <VerifyDocsForm
             key={verifyingHouse.houseId}
             house={verifyingHouse}
-            onSaved={async (message) => {
-              verifyDocsDialog.current?.close()
-              setVerifyingHouse(null)
-              setActionSuccess(message)
-              setActionError(null)
-              await resource.reload()
+            canReviewDigitalDocs={
+              user?.role === "SEKRETARIS" || user?.role === "ADMIN"
+            }
+            onResidentDocumentReviewed={async () => {
+              await Promise.all([
+                refreshPendingDocuments(),
+                resource.reload(),
+              ]);
             }}
             onCancel={() => {
-              verifyDocsDialog.current?.close()
-              setVerifyingHouse(null)
+              verifyDocsDialog.current?.close();
+              setVerifyingHouse(null);
             }}
           />
         )}
@@ -2622,19 +3835,26 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
           onClose={() => setManagingTenantsHouse(null)}
         />
       )}
-      <dialog className="rbac-modal" ref={deleteWargaDialog} aria-labelledby="delete-warga-title">
+      <dialog
+        className="rbac-modal"
+        ref={deleteWargaDialog}
+        aria-labelledby="delete-warga-title"
+      >
         <div className="rbac-modal-head">
           <div>
             <h2 id="delete-warga-title">Hapus Data Warga</h2>
-            <p>Pilih apakah hanya mengosongkan penghuni rumah atau menghapus beserta nomor rumah.</p>
+            <p>
+              Pilih apakah hanya mengosongkan penghuni rumah atau menghapus
+              beserta nomor rumah.
+            </p>
           </div>
           <button
             className="rbac-modal-close"
             type="button"
             aria-label="Tutup konfirmasi hapus warga"
             onClick={() => {
-              deleteWargaDialog.current?.close()
-              setDeletingHouse(null)
+              deleteWargaDialog.current?.close();
+              setDeletingHouse(null);
             }}
           >
             <X size={18} />
@@ -2645,147 +3865,172 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
             key={deletingHouse.houseId}
             house={deletingHouse}
             onDeleted={async (message) => {
-              deleteWargaDialog.current?.close()
-              setDeletingHouse(null)
-              setActionSuccess(message)
-              setActionError(null)
-              await resource.reload()
+              deleteWargaDialog.current?.close();
+              setDeletingHouse(null);
+              setActionSuccess(message);
+              setActionError(null);
+              await resource.reload();
             }}
             onCancel={() => {
-              deleteWargaDialog.current?.close()
-              setDeletingHouse(null)
+              deleteWargaDialog.current?.close();
+              setDeletingHouse(null);
             }}
           />
         )}
       </dialog>
     </Card>
-  )
+  );
 }
 
 function TenantAccountsDialog({
   house,
   onClose,
 }: {
-  house: HouseArrears
-  onClose: () => void
+  house: HouseArrears;
+  onClose: () => void;
 }) {
-  const { user } = useAuth()
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  const [tenants, setTenants] = useState<TenantAccount[]>([])
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [updatingTenantId, setUpdatingTenantId] = useState<string | null>(null)
-  const [username, setUsername] = useState('')
-  const [fullName, setFullName] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
+  const { user } = useAuth();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [tenants, setTenants] = useState<TenantAccount[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [updatingTenantId, setUpdatingTenantId] = useState<string | null>(null);
+  const [username, setUsername] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
   const canResetWargaPasswords = Boolean(
-    user?.menus.find((menu) => menu.key === 'user_password_reset')?.canCreate,
-  )
-  const path = `/api/sekretaris/houses/${house.houseId}/tenants`
+    user?.menus.find((menu) => menu.key === "user_password_reset")?.canCreate,
+  );
+  const path = `/api/sekretaris/houses/${house.houseId}/tenants`;
 
   async function reloadTenants() {
-    setLoading(true)
-    setError(null)
+    setLoading(true);
+    setError(null);
     try {
-      setTenants(await api<TenantAccount[]>(path))
+      setTenants(await api<TenantAccount[]>(path));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Daftar akun penyewa gagal dimuat.')
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Daftar akun penyewa gagal dimuat.",
+      );
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
 
   useEffect(() => {
-    let active = true
-    const dialog = dialogRef.current
-    dialog?.showModal()
+    let active = true;
+    const dialog = dialogRef.current;
+    dialog?.showModal();
     void api<TenantAccount[]>(path)
       .then((accounts) => {
-        if (active) setTenants(accounts)
+        if (active) setTenants(accounts);
       })
       .catch((reason: unknown) => {
-        if (active) setError(reason instanceof Error ? reason.message : 'Daftar akun penyewa gagal dimuat.')
+        if (active)
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : "Daftar akun penyewa gagal dimuat.",
+          );
       })
       .finally(() => {
-        if (active) setLoading(false)
-      })
+        if (active) setLoading(false);
+      });
     return () => {
-      active = false
-      dialog?.close()
-    }
-  }, [path])
+      active = false;
+      dialog?.close();
+    };
+  }, [path]);
 
   async function createTenant(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSaving(true)
-    setError(null)
-    setSuccess(null)
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
     try {
       const result = await api<{ message: string }>(path, {
-        method: 'POST',
+        method: "POST",
         body: jsonBody({
-          action: 'create',
+          action: "create",
           username: username.trim(),
           fullName: fullName.trim(),
           password,
         }),
-      })
-      setUsername('')
-      setFullName('')
-      setPassword('')
-      setSuccess(result.message)
-      await reloadTenants()
+      });
+      setUsername("");
+      setFullName("");
+      setPassword("");
+      setSuccess(result.message);
+      await reloadTenants();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Akun penyewa gagal dibuat.')
+      setError(
+        reason instanceof Error ? reason.message : "Akun penyewa gagal dibuat.",
+      );
     } finally {
-      setSaving(false)
+      setSaving(false);
     }
   }
 
   async function setTenantActive(tenant: TenantAccount, isActive: boolean) {
-    const verb = isActive ? 'aktifkan' : 'nonaktifkan'
+    const verb = isActive ? "aktifkan" : "nonaktifkan";
     const confirmation = isActive
       ? `Aktifkan kembali akun ${tenant.username}? Pastikan akun ini masih milik penyewa yang sama.`
-      : `Nonaktifkan akun ${tenant.username}? Riwayat pembayaran tetap tersimpan.`
+      : `Nonaktifkan akun ${tenant.username}? Riwayat pembayaran tetap tersimpan.`;
     if (!window.confirm(confirmation)) {
-      return
+      return;
     }
-    setUpdatingTenantId(tenant.id)
-    setError(null)
-    setSuccess(null)
+    setUpdatingTenantId(tenant.id);
+    setError(null);
+    setSuccess(null);
     try {
       const result = await api<{ message: string }>(path, {
-        method: 'POST',
-        body: jsonBody({ action: 'set-active', userId: tenant.id, isActive }),
-      })
-      setSuccess(result.message)
-      await reloadTenants()
+        method: "POST",
+        body: jsonBody({ action: "set-active", userId: tenant.id, isActive }),
+      });
+      setSuccess(result.message);
+      await reloadTenants();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : `Gagal ${verb} akun penyewa.`)
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : `Gagal ${verb} akun penyewa.`,
+      );
     } finally {
-      setUpdatingTenantId(null)
+      setUpdatingTenantId(null);
     }
   }
 
   async function resetTenantPassword(tenant: TenantAccount) {
-    if (!window.confirm(`Reset password akun penyewa ${tenant.fullName}? Password sementara harus disampaikan secara pribadi.`)) {
-      return
+    if (
+      !window.confirm(
+        `Reset password akun penyewa ${tenant.fullName}? Password sementara harus disampaikan secara pribadi.`,
+      )
+    ) {
+      return;
     }
-    setUpdatingTenantId(tenant.id)
-    setError(null)
-    setSuccess(null)
+    setUpdatingTenantId(tenant.id);
+    setError(null);
+    setSuccess(null);
     try {
       const result = await api<{ temporaryPassword: string }>(
         `/api/sekretaris/users/${tenant.id}/reset-password`,
-        { method: 'POST' },
-      )
-      setSuccess(`Password akun ${tenant.username} berhasil direset. Password sementara: ${result.temporaryPassword}. Sampaikan secara pribadi dan minta warga menggantinya saat masuk.`)
+        { method: "POST" },
+      );
+      setSuccess(
+        `Password akun ${tenant.username} berhasil direset. Password sementara: ${result.temporaryPassword}. Sampaikan secara pribadi dan minta warga menggantinya saat masuk.`,
+      );
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : `Password akun ${tenant.username} gagal direset.`)
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : `Password akun ${tenant.username} gagal direset.`,
+      );
     } finally {
-      setUpdatingTenantId(null)
+      setUpdatingTenantId(null);
     }
   }
 
@@ -2795,14 +4040,17 @@ function TenantAccountsDialog({
       ref={dialogRef}
       aria-labelledby="tenant-accounts-title"
       onCancel={(event) => {
-        event.preventDefault()
-        onClose()
+        event.preventDefault();
+        onClose();
       }}
     >
       <div className="rbac-modal-head">
         <div>
           <h2 id="tenant-accounts-title">Akun penyewa · {house.houseCode}</h2>
-          <p>Akun penyewa melihat tagihan dan layanan rumah. Data pemilik dan dokumen pemilik tetap terlindungi.</p>
+          <p>
+            Akun penyewa melihat tagihan dan layanan rumah. Data pemilik dan
+            dokumen pemilik tetap terlindungi.
+          </p>
         </div>
         <button
           className="rbac-modal-close"
@@ -2828,16 +4076,20 @@ function TenantAccountsDialog({
               <div className="arrears-row" key={tenant.id}>
                 <div className="arrears-house">
                   <strong>{tenant.fullName}</strong>
-                  <span>Username: {tenant.username} · {tenant.isActive ? 'Aktif' : 'Nonaktif'}</span>
+                  <span>
+                    Username: {tenant.username} ·{" "}
+                    {tenant.isActive ? "Aktif" : "Nonaktif"}
+                  </span>
                 </div>
                 <Button
                   type="button"
-                  variant={tenant.isActive ? 'ghost' : 'secondary'}
+                  variant={tenant.isActive ? "ghost" : "secondary"}
                   className="button-small"
                   disabled={updatingTenantId !== null}
                   onClick={() => void setTenantActive(tenant, !tenant.isActive)}
                 >
-                  <Power size={14} /> {tenant.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                  <Power size={14} />{" "}
+                  {tenant.isActive ? "Nonaktifkan" : "Aktifkan"}
                 </Button>
                 {canResetWargaPasswords && tenant.isActive && (
                   <Button
@@ -2854,11 +4106,17 @@ function TenantAccountsDialog({
             ))}
           </div>
         ) : (
-          <EmptyState title="Belum ada akun penyewa" description="Buat akun jika penyewa perlu mengakses layanan warga." />
+          <EmptyState
+            title="Belum ada akun penyewa"
+            description="Buat akun jika penyewa perlu mengakses layanan warga."
+          />
         )}
 
         <h3>Tambah akun penyewa</h3>
-        <form className="rbac-create-grid" onSubmit={(event) => void createTenant(event)}>
+        <form
+          className="rbac-create-grid"
+          onSubmit={(event) => void createTenant(event)}
+        >
           <label className="field">
             <span>Nama lengkap</span>
             <input
@@ -2883,7 +4141,9 @@ function TenantAccountsDialog({
             />
           </label>
           <label className="field field-wide">
-            <span>Password awal <small>(minimal 6 karakter)</small></span>
+            <span>
+              Password awal <small>(minimal 6 karakter)</small>
+            </span>
             <input
               autoComplete="new-password"
               minLength={6}
@@ -2897,13 +4157,13 @@ function TenantAccountsDialog({
           </label>
           <div className="form-actions field-wide">
             <Button className="button-small" type="submit" disabled={saving}>
-              {saving ? 'Membuat akun...' : 'Buat akun penyewa'}
+              {saving ? "Membuat akun..." : "Buat akun penyewa"}
             </Button>
           </div>
         </form>
       </div>
     </dialog>
-  )
+  );
 }
 
 function HouseRecordForm({
@@ -2911,40 +4171,48 @@ function HouseRecordForm({
   onSaved,
   onCancel,
 }: {
-  house: HouseArrears | null
-  onSaved: (message: string) => Promise<void>
-  onCancel: () => void
+  house: HouseArrears | null;
+  onSaved: (message: string) => Promise<void>;
+  onCancel: () => void;
 }) {
-  const [blockCode, setBlockCode] = useState(house?.blockCode ?? '')
-  const [houseNumber, setHouseNumber] = useState(house?.houseNumber ?? '')
-  const [headName, setHeadName] = useState(house?.headName ?? '')
+  const [blockCode, setBlockCode] = useState(house?.blockCode ?? "");
+  const [houseNumber, setHouseNumber] = useState(house?.houseNumber ?? "");
+  const [headName, setHeadName] = useState(house?.headName ?? "");
   const [occupancyStatus, setOccupancyStatus] = useState<HouseOccupancyStatus>(
-    house?.occupancyStatus ?? 'OWNER_OCCUPIED',
-  )
-  const [ownerPhone, setOwnerPhone] = useState(house?.ownerPhone ?? '')
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const previewHouseCode = `${blockCode.trim().toUpperCase()}-${houseNumber.trim().toUpperCase()}`
+    house?.occupancyStatus ?? "OWNER_OCCUPIED",
+  );
+  const [ownerPhone, setOwnerPhone] = useState(house?.ownerPhone ?? "");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const previewHouseCode = `${blockCode.trim().toUpperCase()}-${houseNumber.trim().toUpperCase()}`;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setError(null)
-    setSubmitting(true)
+    event.preventDefault();
+    setError(null);
+    setSubmitting(true);
     try {
-      const { error: saveError } = await getSupabase().rpc('save_house_record', {
-        requested_house_id: house?.houseId ?? null,
-        requested_block_code: blockCode,
-        requested_house_number: houseNumber,
-        requested_head_name: headName,
-        requested_occupancy_status: occupancyStatus,
-        requested_owner_phone: occupancyStatus === 'RENTED' ? ownerPhone.trim() || null : null,
-      })
-      if (saveError) throw saveError
-      await onSaved(`Data rumah ${previewHouseCode} berhasil ${house ? 'diperbarui' : 'ditambahkan'}.`)
+      const { error: saveError } = await getSupabase().rpc(
+        "save_house_record",
+        {
+          requested_house_id: house?.houseId ?? null,
+          requested_block_code: blockCode,
+          requested_house_number: houseNumber,
+          requested_head_name: headName,
+          requested_occupancy_status: occupancyStatus,
+          requested_owner_phone:
+            occupancyStatus === "RENTED" ? ownerPhone.trim() || null : null,
+        },
+      );
+      if (saveError) throw saveError;
+      await onSaved(
+        `Data rumah ${previewHouseCode} berhasil ${house ? "diperbarui" : "ditambahkan"}.`,
+      );
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Data rumah gagal disimpan.')
+      setError(
+        reason instanceof Error ? reason.message : "Data rumah gagal disimpan.",
+      );
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
   }
 
@@ -2975,7 +4243,10 @@ function HouseRecordForm({
           />
         </label>
         <label className="field field-wide">
-          <span>Nama kepala warga <small>(opsional — diisi warga saat aktivasi)</small></span>
+          <span>
+            Nama kepala warga{" "}
+            <small>(opsional — diisi warga saat aktivasi)</small>
+          </span>
           <input
             autoComplete="name"
             maxLength={120}
@@ -2990,16 +4261,21 @@ function HouseRecordForm({
           <select
             required
             value={occupancyStatus}
-            onChange={(event) => setOccupancyStatus(event.target.value as HouseOccupancyStatus)}
+            onChange={(event) =>
+              setOccupancyStatus(event.target.value as HouseOccupancyStatus)
+            }
           >
             <option value="OWNER_OCCUPIED">Dihuni pemilik</option>
             <option value="RENTED">Dikontrakan</option>
             <option value="VACANT">Belum dihuni</option>
           </select>
         </label>
-        {occupancyStatus === 'RENTED' && (
+        {occupancyStatus === "RENTED" && (
           <label className="field field-wide">
-            <span>Nomor Telepon / WhatsApp Pemilik Rumah <small>(opsional — diisi pemilik/penghuni)</small></span>
+            <span>
+              Nomor Telepon / WhatsApp Pemilik Rumah{" "}
+              <small>(opsional — diisi pemilik/penghuni)</small>
+            </span>
             <input
               type="tel"
               maxLength={30}
@@ -3007,165 +4283,516 @@ function HouseRecordForm({
               value={ownerPhone}
               onChange={(event) => setOwnerPhone(event.target.value)}
             />
-            <small>Pengurus dapat mengosongkan ini jika belum diketahui; pemilik rumah atau warga yang mengontrak dapat melengkapinya melalui menu profil akun.</small>
+            <small>
+              Pengurus dapat mengosongkan ini jika belum diketahui; pemilik
+              rumah atau warga yang mengontrak dapat melengkapinya melalui menu
+              profil akun.
+            </small>
           </label>
         )}
       </div>
       <div className="form-actions">
         <Button className="button-small" type="submit" disabled={submitting}>
-          {submitting ? 'Menyimpan...' : house ? 'Simpan perubahan' : 'Tambah rumah'}
+          {submitting
+            ? "Menyimpan..."
+            : house
+              ? "Simpan perubahan"
+              : "Tambah rumah"}
         </Button>
-        <Button className="button-small" type="button" variant="secondary" onClick={onCancel} disabled={submitting}>
+        <Button
+          className="button-small"
+          type="button"
+          variant="secondary"
+          onClick={onCancel}
+          disabled={submitting}
+        >
           Batal
         </Button>
       </div>
     </form>
-  )
+  );
 }
 
 function VerifyDocsForm({
   house,
-  onSaved,
+  canReviewDigitalDocs,
+  onResidentDocumentReviewed,
   onCancel,
 }: {
-  house: HouseArrears
-  onSaved: (message: string) => Promise<void>
-  onCancel: () => void
+  house: HouseArrears;
+  canReviewDigitalDocs: boolean;
+  onResidentDocumentReviewed?: () => Promise<void>;
+  onCancel: () => void;
 }) {
-  const [ktpVerified, setKtpVerified] = useState(Boolean(house.ktpVerified))
-  const [kkVerified, setKkVerified] = useState(Boolean(house.kkVerified))
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSubmitting(true)
-    setError(null)
-    try {
-      await api('/api/sekretaris/warga/verify-docs', {
-        method: 'POST',
-        body: jsonBody({
-          wargaId: house.wargaId ?? null,
-          houseId: house.houseId,
-          ktpVerified,
-          kkVerified,
-        }),
-      })
-      await onSaved(`Status berkas kependudukan untuk rumah ${house.houseCode} (${house.headName}) berhasil diperbarui.`)
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Gagal memperbarui verifikasi berkas.')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
   return (
-    <form className="rbac-create-form" onSubmit={(event) => void submit(event)}>
-      {error && <Notice>{error}</Notice>}
-      <div style={{ marginBottom: '14px', padding: '10px 12px', background: '#f8faf9', borderRadius: '8px', border: '1px solid #e2e8e4' }}>
-        <div style={{ fontWeight: 600, fontSize: '14px', color: '#163326' }}>
+    <div className="rbac-create-form">
+      <div
+        style={{
+          marginBottom: "14px",
+          padding: "10px 12px",
+          background: "#f8faf9",
+          borderRadius: "8px",
+          border: "1px solid #e2e8e4",
+        }}
+      >
+        <div style={{ fontWeight: 600, fontSize: "14px", color: "#163326" }}>
           {house.houseCode} · {house.headName}
         </div>
-        <div style={{ fontSize: '12px', color: '#687e72', marginTop: '2px' }}>
-          Blok {house.blockCode} No. {house.houseNumber} · {house.occupancyStatus === 'RENTED' ? 'Dikontrakan' : house.occupancyStatus === 'VACANT' ? 'Belum dihuni' : 'Dihuni pemilik'}
+        <div style={{ fontSize: "12px", color: "#687e72", marginTop: "2px" }}>
+          Blok {house.blockCode} No. {house.houseNumber} ·{" "}
+          {house.occupancyStatus === "RENTED"
+            ? "Dikontrakan"
+            : house.occupancyStatus === "VACANT"
+              ? "Belum dihuni"
+              : "Dihuni pemilik"}
         </div>
 
         {/* Informasi Kontak Telepon (Pemilik & Pengontrak) */}
-        <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed #ccd8d1', display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
-          {house.occupancyStatus === 'RENTED' ? (
+        <div
+          style={{
+            marginTop: "8px",
+            paddingTop: "8px",
+            borderTop: "1px dashed #ccd8d1",
+            display: "flex",
+            flexDirection: "column",
+            gap: "4px",
+            fontSize: "12px",
+          }}
+        >
+          {house.occupancyStatus === "RENTED" ? (
             <>
               <div>
-                <strong style={{ color: '#163326' }}>No. HP Pemilik:</strong>{' '}
+                <strong style={{ color: "#163326" }}>No. HP Pemilik:</strong>{" "}
                 {house.ownerPhone ? (
-                  <a href={`https://wa.me/${house.ownerPhone.replace(/[^0-9]/g, '').replace(/^0/, '62')}`} target="_blank" rel="noreferrer" className="wa-link" style={{ fontWeight: 500 }}>
-                    <MessageCircle size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '2px' }} />
+                  <a
+                    href={`https://wa.me/${house.ownerPhone.replace(/[^0-9]/g, "").replace(/^0/, "62")}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="wa-link"
+                    style={{ fontWeight: 500 }}
+                  >
+                    <MessageCircle
+                      size={12}
+                      style={{
+                        display: "inline",
+                        verticalAlign: "middle",
+                        marginRight: "2px",
+                      }}
+                    />
                     {house.ownerPhone}
                   </a>
-                ) : <span style={{ color: '#b45309' }}>Belum diisi</span>}
+                ) : (
+                  <span style={{ color: "#b45309" }}>Belum diisi</span>
+                )}
               </div>
               <div>
-                <strong style={{ color: '#163326' }}>No. HP Pengontrak:</strong>{' '}
-                {(house.phone || house.phoneMasked) ? (
-                  <a href={`https://wa.me/${(house.phone || '').replace(/[^0-9]/g, '').replace(/^0/, '62')}`} target="_blank" rel="noreferrer" className="wa-link" style={{ fontWeight: 500 }}>
-                    <MessageCircle size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '2px' }} />
-                    {house.phone || house.phoneMasked}
+                <strong style={{ color: "#163326" }}>No. HP Pengontrak:</strong>{" "}
+                {house.phone ? (
+                  <a
+                    href={`https://wa.me/${house.phone.replace(/[^0-9]/g, "").replace(/^0/, "62")}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="wa-link"
+                    style={{ fontWeight: 500 }}
+                  >
+                    <MessageCircle
+                      size={12}
+                      style={{
+                        display: "inline",
+                        verticalAlign: "middle",
+                        marginRight: "2px",
+                      }}
+                    />
+                    {house.phone}
                   </a>
-                ) : <span style={{ color: '#83958b' }}>Belum diisi</span>}
+                ) : house.phoneMasked ? (
+                  <span>{house.phoneMasked}</span>
+                ) : (
+                  <span style={{ color: "#83958b" }}>Belum diisi</span>
+                )}
               </div>
             </>
           ) : (
             <div>
-              <strong style={{ color: '#163326' }}>No. HP Warga:</strong>{' '}
-              {(house.phone || house.phoneMasked) ? (
-                <a href={`https://wa.me/${(house.phone || '').replace(/[^0-9]/g, '').replace(/^0/, '62')}`} target="_blank" rel="noreferrer" className="wa-link" style={{ fontWeight: 500 }}>
-                  <MessageCircle size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '2px' }} />
-                  {house.phone || house.phoneMasked}
+              <strong style={{ color: "#163326" }}>No. HP Warga:</strong>{" "}
+              {house.phone ? (
+                <a
+                  href={`https://wa.me/${house.phone.replace(/[^0-9]/g, "").replace(/^0/, "62")}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="wa-link"
+                  style={{ fontWeight: 500 }}
+                >
+                  <MessageCircle
+                    size={12}
+                    style={{
+                      display: "inline",
+                      verticalAlign: "middle",
+                      marginRight: "2px",
+                    }}
+                  />
+                  {house.phone}
                 </a>
-              ) : <span style={{ color: '#83958b' }}>Belum diisi</span>}
+              ) : house.phoneMasked ? (
+                <span>{house.phoneMasked}</span>
+              ) : (
+                <span style={{ color: "#83958b" }}>Belum diisi</span>
+              )}
             </div>
           )}
         </div>
       </div>
 
-      {house.occupancyStatus === 'RENTED' && (
-        <div style={{ marginBottom: '14px', padding: '10px 12px', background: '#eff6ff', borderRadius: '8px', border: '1px solid #bfdbfe', fontSize: '12px', color: '#1e3a8a' }}>
+      {canReviewDigitalDocs && (
+        <HouseResidentDocuments
+          houseId={house.houseId}
+          onDocumentChanged={onResidentDocumentReviewed}
+        />
+      )}
+
+      {house.occupancyStatus === "RENTED" && (
+        <div
+          style={{
+            marginBottom: "14px",
+            padding: "10px 12px",
+            background: "#eff6ff",
+            borderRadius: "8px",
+            border: "1px solid #bfdbfe",
+            fontSize: "12px",
+            color: "#1e3a8a",
+          }}
+        >
           <strong>ℹ️ Catatan Rumah Dikontrakan:</strong>
-          <div style={{ marginTop: '2px' }}>
-            Pastikan berkas KTP dan KK yang diserahkan/diverifikasi lengkap <b>2 berkas</b> (1 berkas milik Pemilik Rumah dan 1 berkas milik Warga yang Mengontrak).
+          <div style={{ marginTop: "2px" }}>
+            Untuk setiap KTP dan KK, pilih salah satu cara penyerahan: digital
+            atau fisik. Data pemilik dan penyewa dicatat secara terpisah.
           </div>
         </div>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' }}>
-        <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', padding: '10px 12px', border: '1px solid #d1ded7', borderRadius: '8px', background: ktpVerified ? '#f0fdf4' : '#ffffff' }}>
-          <input
-            type="checkbox"
-            checked={ktpVerified}
-            onChange={(e) => setKtpVerified(e.target.checked)}
-            style={{ marginTop: '3px', width: '18px', height: '18px', accentColor: '#1b4332', cursor: 'pointer' }}
-          />
-          <div>
-            <strong style={{ display: 'block', fontSize: '13px', color: '#163326' }}>
-              KTP (Kartu Tanda Penduduk) Sudah Diserahkan
-            </strong>
-            <span style={{ fontSize: '12px', color: '#687e72' }}>
-              Warga telah menyerahkan atau menunjukkan dokumen KTP yang sah kepada Sekretaris.
-            </span>
-          </div>
-        </label>
-
-        <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', padding: '10px 12px', border: '1px solid #d1ded7', borderRadius: '8px', background: kkVerified ? '#f0fdf4' : '#ffffff' }}>
-          <input
-            type="checkbox"
-            checked={kkVerified}
-            onChange={(e) => setKkVerified(e.target.checked)}
-            style={{ marginTop: '3px', width: '18px', height: '18px', accentColor: '#1b4332', cursor: 'pointer' }}
-          />
-          <div>
-            <strong style={{ display: 'block', fontSize: '13px', color: '#163326' }}>
-              KK (Kartu Keluarga) Sudah Diserahkan
-            </strong>
-            <span style={{ fontSize: '12px', color: '#687e72' }}>
-              Warga telah menyerahkan atau menunjukkan dokumen Kartu Keluarga yang sah kepada Sekretaris.
-            </span>
-          </div>
-        </label>
-      </div>
-
-      <p style={{ fontSize: '11px', color: '#687e72', margin: '0 0 16px' }}>
-        💡 Status verifikasi berkas ini akan langsung tampil di akun warga pada profil/dashboard warga.
-      </p>
-
       <div className="form-actions">
-        <Button className="button-small" type="submit" disabled={submitting}>
-          {submitting ? 'Menyimpan...' : 'Simpan Verifikasi Berkas'}
-        </Button>
-        <Button className="button-small" type="button" variant="secondary" onClick={onCancel} disabled={submitting}>
-          Batal
+        <Button
+          className="button-small"
+          type="button"
+          variant="secondary"
+          onClick={onCancel}
+        >
+          Tutup
         </Button>
       </div>
-    </form>
-  )
+    </div>
+  );
+}
+
+function HouseResidentDocuments({
+  houseId,
+  onDocumentChanged,
+}: {
+  houseId: number;
+  onDocumentChanged?: () => Promise<void>;
+}) {
+  const documentsResource = useResource<HouseResidentDocumentStatus[]>(
+    `/api/sekretaris/houses/${houseId}/documents`,
+  );
+  async function refreshDocuments() {
+    await documentsResource.reload();
+    await onDocumentChanged?.();
+  }
+
+  return (
+    <section
+      style={{
+        marginBottom: "16px",
+        padding: "12px",
+        border: "1px solid #dce5df",
+        borderRadius: "10px",
+      }}
+    >
+      <h3 style={{ margin: "0 0 8px", fontSize: "14px", color: "#163326" }}>
+        Status penyerahan KTP & KK
+      </h3>
+      {documentsResource.error && <Notice>{documentsResource.error}</Notice>}
+      {documentsResource.loading && !documentsResource.data ? (
+        <LoadingState label="Memuat dokumen..." />
+      ) : !documentsResource.data?.length ? (
+        <p style={{ margin: 0, fontSize: "12px", color: "#687e72" }}>
+          Belum ada data warga atau akun aktif pada rumah ini.
+        </p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          {documentsResource.data.map((document) => (
+            <HouseResidentDocumentRow
+              key={`${document.userId ?? document.wargaId}-${document.documentType}`}
+              document={document}
+              onUpdated={refreshDocuments}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function HouseResidentDocumentRow({
+  document,
+  onUpdated,
+}: {
+  document: HouseResidentDocumentStatus;
+  onUpdated: () => Promise<void>;
+}) {
+  const previewDialog = useRef<HTMLDialogElement>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function showPreview() {
+    setError(null);
+    if (!document.objectPath) {
+      setError("Lokasi dokumen digital tidak tersedia.");
+      return;
+    }
+    try {
+      setPreviewUrl(await getResidentDocumentSignedUrl(document.objectPath));
+      previewDialog.current?.showModal();
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Dokumen tidak dapat dibuka.",
+      );
+    }
+  }
+
+  async function review(status: "VERIFIED" | "REJECTED") {
+    if (document.id === null || document.submissionMethod !== "DIGITAL") {
+      setError("Hanya dokumen digital yang dapat ditinjau.");
+      return;
+    }
+    if (status === "REJECTED" && !note.trim()) {
+      setError("Tambahkan catatan perbaikan sebelum menolak dokumen.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/api/sekretaris/resident-documents/${document.id}/review`, {
+        method: "POST",
+        body: jsonBody({ status, note: note.trim() || null }),
+      });
+      setNote("");
+      await onUpdated();
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Status dokumen gagal diperbarui.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setPhysicalReceipt(received: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/api/sekretaris/resident-documents/physical", {
+        method: "POST",
+        body: jsonBody({
+          documentType: document.documentType,
+          userId: document.userId,
+          wargaId: document.wargaId,
+          houseId: document.houseId,
+          received,
+        }),
+      });
+      await onUpdated();
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Status penyerahan fisik gagal diperbarui.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const statusLabel =
+    document.submissionMethod === "PHYSICAL"
+      ? "Diserahkan secara fisik"
+      : document.status === "VERIFIED"
+        ? "Terverifikasi digital"
+        : document.status === "REJECTED"
+          ? "Perlu diperbaiki"
+          : document.submissionMethod === "DIGITAL"
+            ? "Menunggu pemeriksaan digital"
+            : "Belum diserahkan";
+  const statusColor =
+    document.submissionMethod === "PHYSICAL" || document.status === "VERIFIED"
+      ? "#15803d"
+      : document.status === "REJECTED"
+        ? "#b91c1c"
+        : document.submissionMethod === "DIGITAL"
+          ? "#b45309"
+          : "#687e72";
+
+  return (
+    <article
+      style={{
+        padding: "10px",
+        border: "1px solid #e2e8e4",
+        borderRadius: "8px",
+        background: "#fff",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          gap: "8px",
+          alignItems: "center",
+        }}
+      >
+        <div>
+          <strong
+            style={{ display: "block", color: "#163326", fontSize: "13px" }}
+          >
+            {document.residentName} ·{" "}
+            {document.residentType === "TENANT" ? "Penyewa" : "Pemilik"} ·{" "}
+            {document.documentType}
+          </strong>
+          <small style={{ color: statusColor }}>
+            {statusLabel}
+            {document.uploadedAt
+              ? ` · Diperbarui ${formatDate(document.uploadedAt)}`
+              : ""}
+          </small>
+        </div>
+        {document.submissionMethod === "DIGITAL" && document.objectPath && (
+          <Button
+            type="button"
+            variant="secondary"
+            className="button-small"
+            onClick={() => void showPreview()}
+          >
+            <Eye size={14} /> Lihat dokumen
+          </Button>
+        )}
+      </div>
+      {document.reviewNote && (
+        <p style={{ margin: "6px 0 0", color: "#687e72", fontSize: "12px" }}>
+          Catatan: {document.reviewNote}
+        </p>
+      )}
+      {error && <Notice>{error}</Notice>}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "8px",
+          marginTop: "8px",
+        }}
+      >
+        {document.submissionMethod === "DIGITAL" ? (
+          <>
+            <input
+              type="text"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              maxLength={500}
+              placeholder="Catatan jika perlu perbaikan"
+              aria-label={`Catatan tinjauan ${document.documentType} ${document.residentName}`}
+              style={{
+                flex: "1 1 200px",
+                minWidth: 0,
+                padding: "8px",
+                border: "1px solid #d1ded7",
+                borderRadius: "7px",
+              }}
+            />
+            <Button
+              type="button"
+              className="button-small"
+              onClick={() => void review("VERIFIED")}
+              disabled={busy}
+            >
+              <Check size={14} /> Setujui
+            </Button>
+            <Button
+              type="button"
+              className="button-small"
+              variant="danger"
+              onClick={() => void review("REJECTED")}
+              disabled={busy}
+            >
+              Perlu perbaikan
+            </Button>
+          </>
+        ) : document.submissionMethod === "PHYSICAL" ? (
+          <Button
+            type="button"
+            className="button-small"
+            variant="secondary"
+            onClick={() => void setPhysicalReceipt(false)}
+            disabled={busy}
+          >
+            {busy ? "Memperbarui..." : "Batalkan catatan fisik"}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            className="button-small"
+            onClick={() => void setPhysicalReceipt(true)}
+            disabled={busy}
+          >
+            {busy ? "Menyimpan..." : "Catat sudah diterima fisik"}
+          </Button>
+        )}
+      </div>
+      <dialog
+        className="rbac-modal"
+        ref={previewDialog}
+        aria-label={`Pratinjau dokumen ${document.documentType}`}
+      >
+        <div className="rbac-modal-head">
+          <div>
+            <h2>
+              {document.residentName} · {document.documentType}
+            </h2>
+            <p>Dokumen privat untuk verifikasi</p>
+          </div>
+          <button
+            className="rbac-modal-close"
+            type="button"
+            aria-label="Tutup pratinjau dokumen"
+            onClick={() => {
+              previewDialog.current?.close();
+              setPreviewUrl(null);
+            }}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {previewUrl && (
+          <img
+            src={previewUrl}
+            alt={`${document.documentType} ${document.residentName}`}
+            style={{
+              display: "block",
+              maxWidth: "100%",
+              maxHeight: "70vh",
+              objectFit: "contain",
+              margin: "0 auto",
+              borderRadius: "8px",
+            }}
+          />
+        )}
+      </dialog>
+    </article>
+  );
 }
 
 function DeleteWargaForm({
@@ -3173,31 +4800,38 @@ function DeleteWargaForm({
   onDeleted,
   onCancel,
 }: {
-  house: HouseArrears
-  onDeleted: (message: string) => Promise<void>
-  onCancel: () => void
+  house: HouseArrears;
+  onDeleted: (message: string) => Promise<void>;
+  onCancel: () => void;
 }) {
-  const [deleteHouse, setDeleteHouse] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [deleteHouse, setDeleteHouse] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setError(null)
-    setSubmitting(true)
+    event.preventDefault();
+    setError(null);
+    setSubmitting(true);
     try {
-      const response = await api<{ message: string }>('/api/sekretaris/warga/delete', {
-        method: 'POST',
-        body: jsonBody({
-          houseId: house.houseId,
-          deleteHouse,
-        }),
-      })
-      await onDeleted(response.message)
+      const response = await api<{ message: string }>(
+        "/api/sekretaris/warga/delete",
+        {
+          method: "POST",
+          body: jsonBody({
+            houseId: house.houseId,
+            deleteHouse,
+          }),
+        },
+      );
+      await onDeleted(response.message);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Gagal menghapus data warga.')
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Gagal menghapus data warga.",
+      );
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
   }
 
@@ -3205,26 +4839,42 @@ function DeleteWargaForm({
     <form className="rbac-create-form" onSubmit={(event) => void submit(event)}>
       {error && <Notice>{error}</Notice>}
 
-      <div style={{ marginBottom: '14px', padding: '10px 12px', background: '#f8faf9', borderRadius: '8px', border: '1px solid #e2e8e4' }}>
-        <div style={{ fontWeight: 600, fontSize: '14px', color: '#163326' }}>
+      <div
+        style={{
+          marginBottom: "14px",
+          padding: "10px 12px",
+          background: "#f8faf9",
+          borderRadius: "8px",
+          border: "1px solid #e2e8e4",
+        }}
+      >
+        <div style={{ fontWeight: 600, fontSize: "14px", color: "#163326" }}>
           {house.houseCode} · {house.headName}
         </div>
-        <div style={{ fontSize: '12px', color: '#687e72', marginTop: '2px' }}>
-          Blok {house.blockCode} No. {house.houseNumber} · {house.hasAccount ? 'Akun Warga Aktif' : 'Belum Aktif'}
+        <div style={{ fontSize: "12px", color: "#687e72", marginTop: "2px" }}>
+          Blok {house.blockCode} No. {house.houseNumber} ·{" "}
+          {house.hasAccount ? "Akun Warga Aktif" : "Belum Aktif"}
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '16px' }}>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "10px",
+          marginBottom: "16px",
+        }}
+      >
         <label
           style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '10px',
-            cursor: 'pointer',
-            padding: '10px 12px',
-            border: !deleteHouse ? '1.5px solid #1b4332' : '1px solid #d1ded7',
-            borderRadius: '8px',
-            background: !deleteHouse ? '#f0fdf4' : '#ffffff',
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "10px",
+            cursor: "pointer",
+            padding: "10px 12px",
+            border: !deleteHouse ? "1.5px solid #1b4332" : "1px solid #d1ded7",
+            borderRadius: "8px",
+            background: !deleteHouse ? "#f0fdf4" : "#ffffff",
           }}
         >
           <input
@@ -3232,28 +4882,38 @@ function DeleteWargaForm({
             name="deleteMode"
             checked={!deleteHouse}
             onChange={() => setDeleteHouse(false)}
-            style={{ marginTop: '3px', accentColor: '#1b4332', cursor: 'pointer' }}
+            style={{
+              marginTop: "3px",
+              accentColor: "#1b4332",
+              cursor: "pointer",
+            }}
           />
           <div>
-            <strong style={{ display: 'block', fontSize: '13px', color: '#163326' }}>
+            <strong
+              style={{ display: "block", fontSize: "13px", color: "#163326" }}
+            >
               Hapus Data Warga &amp; Reset Aktivasi (Rumah Tetap Ada)
             </strong>
-            <span style={{ fontSize: '12px', color: '#687e72' }}>
-              Menghapus akun login warga, nomor telepon, dan status berkas KTP/KK. Nomor rumah <b>{house.houseCode}</b> tetap tersimpan (menjadi <i>Belum dihuni</i>) dan <b>otomatis dibuatkan kode klaim baru</b> agar bisa diaktivasi ulang.
+            <span style={{ fontSize: "12px", color: "#687e72" }}>
+              Menghapus akun login warga, nomor telepon, dan status berkas
+              KTP/KK. Nomor rumah <b>{house.houseCode}</b> tetap tersimpan
+              (menjadi <i>Belum dihuni</i>) dan{" "}
+              <b>otomatis dibuatkan kode klaim baru</b> agar bisa diaktivasi
+              ulang.
             </span>
           </div>
         </label>
 
         <label
           style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '10px',
-            cursor: 'pointer',
-            padding: '10px 12px',
-            border: deleteHouse ? '1.5px solid #dc2626' : '1px solid #d1ded7',
-            borderRadius: '8px',
-            background: deleteHouse ? '#fef2f2' : '#ffffff',
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "10px",
+            cursor: "pointer",
+            padding: "10px 12px",
+            border: deleteHouse ? "1.5px solid #dc2626" : "1px solid #d1ded7",
+            borderRadius: "8px",
+            background: deleteHouse ? "#fef2f2" : "#ffffff",
           }}
         >
           <input
@@ -3261,35 +4921,59 @@ function DeleteWargaForm({
             name="deleteMode"
             checked={deleteHouse}
             onChange={() => setDeleteHouse(true)}
-            style={{ marginTop: '3px', accentColor: '#dc2626', cursor: 'pointer' }}
+            style={{
+              marginTop: "3px",
+              accentColor: "#dc2626",
+              cursor: "pointer",
+            }}
           />
           <div>
-            <strong style={{ display: 'block', fontSize: '13px', color: '#991b1b' }}>
+            <strong
+              style={{ display: "block", fontSize: "13px", color: "#991b1b" }}
+            >
               Hapus Permanen Warga Beserta Nomor Rumah
             </strong>
-            <span style={{ fontSize: '12px', color: '#7f1d1d' }}>
-              Menghapus akun warga, jadwal ronda, tagihan yang belum dibayar, beserta nomor rumah <b>{house.houseCode}</b> dari daftar rumah (gunakan jika salah input nomor rumah).
+            <span style={{ fontSize: "12px", color: "#7f1d1d" }}>
+              Menghapus akun warga, jadwal ronda, tagihan yang belum dibayar,
+              beserta nomor rumah <b>{house.houseCode}</b> dari daftar rumah
+              (gunakan jika salah input nomor rumah).
             </span>
           </div>
         </label>
       </div>
 
       <div className="form-actions">
-        <Button className="button-small" type="submit" variant="danger" disabled={submitting}>
-          <Trash2 size={14} /> {submitting ? 'Menghapus...' : deleteHouse ? 'Hapus Warga & Rumah' : 'Hapus Data Warga'}
+        <Button
+          className="button-small"
+          type="submit"
+          variant="danger"
+          disabled={submitting}
+        >
+          <Trash2 size={14} />{" "}
+          {submitting
+            ? "Menghapus..."
+            : deleteHouse
+              ? "Hapus Warga & Rumah"
+              : "Hapus Data Warga"}
         </Button>
-        <Button className="button-small" type="button" variant="secondary" onClick={onCancel} disabled={submitting}>
+        <Button
+          className="button-small"
+          type="button"
+          variant="secondary"
+          onClick={onCancel}
+          disabled={submitting}
+        >
           Batal
         </Button>
       </div>
     </form>
-  )
+  );
 }
 
 function VerificationPanel({ compact = false }: { compact?: boolean }) {
-  const resource = useResource<Payment[]>('/api/ketua/verification-log')
-  const rows = resource.data ?? []
-  const visibleRows = compact ? rows.slice(0, 5) : rows
+  const resource = useResource<Payment[]>("/api/ketua/verification-log");
+  const rows = resource.data ?? [];
+  const visibleRows = compact ? rows.slice(0, 5) : rows;
   return (
     <Card>
       <SectionTitle
@@ -3298,19 +4982,39 @@ function VerificationPanel({ compact = false }: { compact?: boolean }) {
         action={<span className="tiny-count">{rows.length} catatan</span>}
       />
       {resource.error && <Notice>{resource.error}</Notice>}
-      {resource.loading && !resource.data ? <LoadingState /> : !rows.length ? (
-        <EmptyState title="Belum ada verifikasi" description="Aktivitas verifikasi akan tercatat di sini." />
+      {resource.loading && !resource.data ? (
+        <LoadingState />
+      ) : !rows.length ? (
+        <EmptyState
+          title="Belum ada verifikasi"
+          description="Aktivitas verifikasi akan tercatat di sini."
+        />
       ) : (
         <div className="activity-list">
           {visibleRows.map((row) => (
             <article className="activity-row" key={row.id}>
-              <span className={`activity-icon ${row.status === 'APPROVED' ? 'activity-approved' : 'activity-rejected'}`}>
-                {row.status === 'APPROVED' ? <Check size={17} /> : <X size={17} />}
+              <span
+                className={`activity-icon ${row.status === "APPROVED" ? "activity-approved" : "activity-rejected"}`}
+              >
+                {row.status === "APPROVED" ? (
+                  <Check size={17} />
+                ) : (
+                  <X size={17} />
+                )}
               </span>
               <div className="activity-main">
-                <strong>{row.houseCode ?? 'Kas umum'} · {row.fundName}</strong>
-                <span>{row.verifierName ?? 'Bendahara'} · {formatDate(row.verifiedAt)}</span>
-                {row.rejectReason && <small className="reject-note">Alasan: {row.rejectReason}</small>}
+                <strong>
+                  {row.houseCode ?? "Kas umum"} · {row.fundName}
+                </strong>
+                <span>
+                  {row.verifierName ?? "Bendahara"} ·{" "}
+                  {formatDate(row.verifiedAt)}
+                </span>
+                {row.rejectReason && (
+                  <small className="reject-note">
+                    Alasan: {row.rejectReason}
+                  </small>
+                )}
               </div>
               <div className="activity-amount">
                 <strong>{formatCurrency(row.amountPaid)}</strong>
@@ -3319,62 +5023,311 @@ function VerificationPanel({ compact = false }: { compact?: boolean }) {
             </article>
           ))}
           {compact && rows.length > visibleRows.length && (
-            <p className="more-note">Menampilkan {visibleRows.length} dari {rows.length} catatan.</p>
+            <p className="more-note">
+              Menampilkan {visibleRows.length} dari {rows.length} catatan.
+            </p>
           )}
         </div>
       )}
     </Card>
-  )
+  );
 }
 
 const RONDA_DAYS: { key: RondaDayKey; label: string }[] = [
-  { key: 'SENIN', label: 'Malam Senin' },
-  { key: 'SELASA', label: 'Malam Selasa' },
-  { key: 'RABU', label: 'Malam Rabu' },
-  { key: 'KAMIS', label: 'Malam Kamis' },
-  { key: 'JUMAT', label: 'Malam Jumat' },
-  { key: 'SABTU', label: 'Malam Sabtu' },
-  { key: 'MINGGU', label: 'Malam Minggu' },
-]
+  { key: "SENIN", label: "Malam Senin" },
+  { key: "SELASA", label: "Malam Selasa" },
+  { key: "RABU", label: "Malam Rabu" },
+  { key: "KAMIS", label: "Malam Kamis" },
+  { key: "JUMAT", label: "Malam Jumat" },
+  { key: "SABTU", label: "Malam Sabtu" },
+  { key: "MINGGU", label: "Malam Minggu" },
+];
 
 function getTodayRondaDayKey(): RondaDayKey {
   // Pergantian jadwal ronda harian dimulai pukul 06:00 pagi:
   // - Pukul 00:00 - 05:59 dini hari masih menampilkan regu malam yang sedang bertugas
   // - Mulai pukul 06:00 pagi menampilkan regu ronda untuk nanti malam (contoh: Sabtu pagi sampai malam = Malam Minggu)
-  const now = new Date()
-  const targetDay = now.getHours() < 6 ? now.getDay() : (now.getDay() + 1) % 7
+  const now = new Date();
+  const targetDay = now.getHours() < 6 ? now.getDay() : (now.getDay() + 1) % 7;
   switch (targetDay) {
-    case 1: return 'SENIN'
-    case 2: return 'SELASA'
-    case 3: return 'RABU'
-    case 4: return 'KAMIS'
-    case 5: return 'JUMAT'
-    case 6: return 'SABTU'
-    case 0: return 'MINGGU'
-    default: return 'SENIN'
+    case 1:
+      return "SENIN";
+    case 2:
+      return "SELASA";
+    case 3:
+      return "RABU";
+    case 4:
+      return "KAMIS";
+    case 5:
+      return "JUMAT";
+    case 6:
+      return "SABTU";
+    case 0:
+      return "MINGGU";
+    default:
+      return "SENIN";
   }
 }
 
-export function WargaRondaInfoCard() {
-  const { user } = useAuth()
-  const profileResource = useResource<WargaProfile>('/api/warga/profile')
-  if (profileResource.loading && !profileResource.data) return null
-  if (profileResource.error) return <Notice>{profileResource.error}</Notice>
-  if (!profileResource.data) return <Notice>Profil warga tidak tersedia.</Notice>
-  const houseCode = profileResource.data.houseCode.trim().toUpperCase()
-  const blockCode = profileResource.data.blockCode.trim().toUpperCase()
-  if (houseCode.startsWith('B') || blockCode.startsWith('B')) return null
+export function ResidentDocumentsPanel({ profile }: { profile: WargaProfile }) {
+  const documentsResource = useResource<ResidentDocument[]>(
+    "/api/warga/documents",
+  );
+  const previewDialog = useRef<HTMLDialogElement>(null);
+  const [uploadingType, setUploadingType] =
+    useState<ResidentDocumentType | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewTitle, setPreviewTitle] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
-  return <WargaRondaScheduleCard myHouseId={user?.houseId ?? null} />
+  async function handleUpload(
+    documentType: ResidentDocumentType,
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+
+    setUploadingType(documentType);
+    setError(null);
+    setSuccess(null);
+    try {
+      await uploadResidentDocument(file, documentType);
+      setSuccess(
+        `${documentType} berhasil diunggah dan menunggu pemeriksaan Sekretaris.`,
+      );
+      await documentsResource.reload();
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : `Gagal mengunggah ${documentType}.`,
+      );
+    } finally {
+      setUploadingType(null);
+    }
+  }
+
+  async function openPreview(document: ResidentDocument) {
+    setError(null);
+    if (!document.objectPath) {
+      setError("Lokasi dokumen digital tidak tersedia.");
+      return;
+    }
+    try {
+      setPreviewUrl(await getResidentDocumentSignedUrl(document.objectPath));
+      setPreviewTitle(
+        document.documentType === "KTP"
+          ? "Dokumen KTP"
+          : "Dokumen Kartu Keluarga",
+      );
+      previewDialog.current?.showModal();
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Dokumen tidak dapat dibuka.",
+      );
+    }
+  }
+
+  const documents = documentsResource.data ?? [];
+  const documentTypes: ResidentDocumentType[] = ["KTP", "KK"];
+
+  return (
+    <Card>
+      <SectionTitle
+        title="Unggah dokumen KTP & KK"
+        description="Untuk setiap dokumen, gunakan salah satu cara penyerahan: digital atau fisik. Berkas digital hanya dapat dilihat oleh akun Anda dan petugas berwenang."
+      />
+      {documentsResource.error && <Notice>{documentsResource.error}</Notice>}
+      {error && <Notice>{error}</Notice>}
+      {success && <Notice variant="success">{success}</Notice>}
+      <Notice variant="info">
+        Jika Sekretaris sudah mencatat KTP atau KK diserahkan secara fisik,
+        dokumen tersebut tidak perlu diunggah secara digital. Format JPG, PNG,
+        atau WebP dikompresi menjadi WebP, maksimal 300 KB per dokumen.
+      </Notice>
+      <div className="warga-doc-grid">
+        {documentTypes.map((documentType) => {
+          const document = documents.find(
+            (item) => item.documentType === documentType,
+          );
+          const legacyVerified =
+            documentType === "KTP"
+              ? Boolean(profile.ktpVerified)
+              : Boolean(profile.kkVerified);
+          const status = document?.status;
+          const isPhysical =
+            document?.submissionMethod === "PHYSICAL" ||
+            (!document && legacyVerified);
+          const statusLabel =
+            isPhysical
+              ? "Sudah diserahkan secara fisik"
+              : status === "VERIFIED"
+              ? "Terverifikasi Sekretaris"
+              : status === "REJECTED"
+                ? "Perlu diperbaiki"
+                : status === "PENDING"
+                  ? "Menunggu pemeriksaan"
+                  : legacyVerified
+                    ? "Pernah diverifikasi secara manual"
+                    : "Belum diunggah";
+          const statusColor =
+            isPhysical || status === "VERIFIED"
+              ? "#15803d"
+              : status === "REJECTED"
+                ? "#b91c1c"
+                : "#b45309";
+
+          return (
+            <div className="warga-doc-item" key={documentType}>
+              <span className="warga-doc-icon">
+                {status === "VERIFIED" || (!status && legacyVerified) ? (
+                  <FileCheck2 size={20} />
+                ) : (
+                  <FileText size={20} />
+                )}
+              </span>
+              <div className="warga-doc-info" style={{ minWidth: 0 }}>
+                <strong>
+                  {documentType === "KTP"
+                    ? "KTP (Kartu Tanda Penduduk)"
+                    : "Kartu Keluarga (KK)"}
+                </strong>
+                <span style={{ color: statusColor }}>{statusLabel}</span>
+                {document?.reviewNote && <small>{document.reviewNote}</small>}
+                {document && (
+                  <small>
+                    {document.submissionMethod === "PHYSICAL"
+                      ? "Diterima"
+                      : "Diunggah"}{" "}
+                    {formatDate(document.uploadedAt)}
+                  </small>
+                )}
+                {isPhysical ? (
+                  <small style={{ display: "block", marginTop: "8px" }}>
+                    Sekretaris telah mencatat penerimaan fisik. Unggahan digital
+                    untuk dokumen ini tidak diperlukan.
+                  </small>
+                ) : (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: "8px",
+                      marginTop: "8px",
+                    }}
+                  >
+                    <label
+                      className="button button-secondary button-small"
+                      style={{ cursor: "pointer" }}
+                    >
+                      <Upload size={14} />{" "}
+                      {document
+                        ? "Ganti berkas digital"
+                        : "Pilih berkas digital"}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        aria-label={`Unggah dokumen ${documentType}`}
+                        disabled={uploadingType !== null}
+                        onChange={(event) =>
+                          void handleUpload(documentType, event)
+                        }
+                        style={{ display: "none" }}
+                      />
+                    </label>
+                    {document?.submissionMethod === "DIGITAL" &&
+                      document.objectPath && (
+                        <Button
+                          type="button"
+                          className="button-small"
+                          variant="ghost"
+                          onClick={() => void openPreview(document)}
+                        >
+                          <Eye size={14} /> Lihat berkas
+                        </Button>
+                      )}
+                    {uploadingType === documentType && (
+                      <small>Memproses unggahan...</small>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {profile.residentType === "TENANT" && (
+        <p style={{ fontSize: "12px", color: "#687e72", margin: "12px 0 0" }}>
+          Dokumen ini hanya untuk akun penyewa Anda; dokumen pemilik rumah tidak
+          dapat dilihat dari akun ini.
+        </p>
+      )}
+      <dialog
+        className="rbac-modal"
+        ref={previewDialog}
+        aria-labelledby="resident-document-preview-title"
+      >
+        <div className="rbac-modal-head">
+          <div>
+            <h2 id="resident-document-preview-title">{previewTitle}</h2>
+            <p>Dokumen privat Anda</p>
+          </div>
+          <button
+            className="rbac-modal-close"
+            type="button"
+            aria-label="Tutup pratinjau dokumen"
+            onClick={() => {
+              previewDialog.current?.close();
+              setPreviewUrl(null);
+            }}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {previewUrl && (
+          <img
+            src={previewUrl}
+            alt={previewTitle}
+            style={{
+              display: "block",
+              maxWidth: "100%",
+              maxHeight: "70vh",
+              objectFit: "contain",
+              margin: "0 auto",
+              borderRadius: "8px",
+            }}
+          />
+        )}
+      </dialog>
+    </Card>
+  );
+}
+
+export function WargaRondaInfoCard() {
+  const { user } = useAuth();
+  const profileResource = useResource<WargaProfile>("/api/warga/profile");
+  if (profileResource.loading && !profileResource.data) return null;
+  if (profileResource.error) return <Notice>{profileResource.error}</Notice>;
+  if (!profileResource.data)
+    return <Notice>Profil warga tidak tersedia.</Notice>;
+  const houseCode = profileResource.data.houseCode.trim().toUpperCase();
+  const blockCode = profileResource.data.blockCode.trim().toUpperCase();
+  if (houseCode.startsWith("B") || blockCode.startsWith("B")) return null;
+
+  return <WargaRondaScheduleCard myHouseId={user?.houseId ?? null} />;
 }
 
 function WargaRondaScheduleCard({ myHouseId }: { myHouseId: number | null }) {
-  const resource = useResource<RondaSchedule[]>('/api/ronda/schedules')
-  const schedules = resource.data ?? []
+  const resource = useResource<RondaSchedule[]>("/api/ronda/schedules");
+  const schedules = resource.data ?? [];
 
-  const mySchedules = schedules.filter((s) => s.houseId === myHouseId)
-  const todayKey = getTodayRondaDayKey()
-  const todaySchedules = schedules.filter((s) => s.dayKey === todayKey)
+  const mySchedules = schedules.filter((s) => s.houseId === myHouseId);
+  const todayKey = getTodayRondaDayKey();
+  const todaySchedules = schedules.filter((s) => s.dayKey === todayKey);
 
   return (
     <Card>
@@ -3386,49 +5339,79 @@ function WargaRondaScheduleCard({ myHouseId }: { myHouseId: number | null }) {
       {resource.loading && !resource.data ? (
         <LoadingState label="Memuat jadwal ronda..." />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
           {mySchedules.length > 0 ? (
             <div className="warga-ronda-banner">
-              <span className="warga-ronda-icon"><Shield size={24} /></span>
+              <span className="warga-ronda-icon">
+                <Shield size={24} />
+              </span>
               <div className="warga-ronda-text">
-                <strong>Jadwal Ronda Rumah Anda: {mySchedules.map((s) => s.dayLabel).join(', ')}</strong>
+                <strong>
+                  Jadwal Ronda Rumah Anda:{" "}
+                  {mySchedules.map((s) => s.dayLabel).join(", ")}
+                </strong>
                 <span>
-                  {mySchedules.map((s) => (s.notes ? `${s.dayLabel} (${s.notes})` : s.dayLabel)).join(' · ')}
+                  {mySchedules
+                    .map((s) =>
+                      s.notes ? `${s.dayLabel} (${s.notes})` : s.dayLabel,
+                    )
+                    .join(" · ")}
                 </span>
               </div>
             </div>
           ) : (
             <div className="warga-ronda-banner no-schedule">
-              <span className="warga-ronda-icon" style={{ background: '#edf4ef', color: '#275240' }}>
+              <span
+                className="warga-ronda-icon"
+                style={{ background: "#edf4ef", color: "#275240" }}
+              >
                 <CalendarCheck size={22} />
               </span>
               <div className="warga-ronda-text">
                 <strong>Rumah Anda belum terjadwal ronda</strong>
-                <span>Sekretaris RT belum menetapkan giliran ronda untuk rumah Anda.</span>
+                <span>
+                  Sekretaris RT belum menetapkan giliran ronda untuk rumah Anda.
+                </span>
               </div>
             </div>
           )}
 
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <span style={{ fontSize: '13px', fontWeight: 600, color: '#243b31' }}>
-                Petugas Ronda Hari Ini ({RONDA_DAYS.find((d) => d.key === todayKey)?.label ?? 'Malam Ini'}):
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: "8px",
+              }}
+            >
+              <span
+                style={{ fontSize: "13px", fontWeight: 600, color: "#243b31" }}
+              >
+                Petugas Ronda Hari Ini (
+                {RONDA_DAYS.find((d) => d.key === todayKey)?.label ??
+                  "Malam Ini"}
+                ):
               </span>
               <span className="tiny-count">{todaySchedules.length} rumah</span>
             </div>
             {todaySchedules.length === 0 ? (
-              <p style={{ fontSize: '12px', color: '#6d7d74', margin: 0 }}>Belum ada rumah yang dijadwalkan pada malam ini.</p>
+              <p style={{ fontSize: "12px", color: "#6d7d74", margin: 0 }}>
+                Belum ada rumah yang dijadwalkan pada malam ini.
+              </p>
             ) : (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
                 {todaySchedules.map((item) => (
                   <span
                     key={item.id}
-                    className={`house-contact-badge ${item.houseId === myHouseId ? 'status-green' : ''}`}
-                    style={{ fontSize: '12px', padding: '4px 10px' }}
+                    className={`house-contact-badge ${item.houseId === myHouseId ? "status-green" : ""}`}
+                    style={{ fontSize: "12px", padding: "4px 10px" }}
                   >
                     <strong>{item.houseCode}</strong>
                     {item.headName && <span>({item.headName})</span>}
-                    {item.notes && <small style={{ color: '#56665e' }}>· {item.notes}</small>}
+                    {item.notes && (
+                      <small style={{ color: "#56665e" }}>· {item.notes}</small>
+                    )}
                   </span>
                 ))}
               </div>
@@ -3437,162 +5420,188 @@ function WargaRondaScheduleCard({ myHouseId }: { myHouseId: number | null }) {
         </div>
       )}
     </Card>
-  )
+  );
 }
 
 export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
-  const { user } = useAuth()
-  const permission = user?.menus.find((menu) => menu.key === 'ronda')
-  const canManage = !readonly && Boolean(permission?.canCreate || permission?.canUpdate || permission?.canDelete)
-  const canExport = canExportDocuments(user)
+  const { user } = useAuth();
+  const permission = user?.menus.find((menu) => menu.key === "ronda");
+  const canManage =
+    !readonly &&
+    Boolean(
+      permission?.canCreate || permission?.canUpdate || permission?.canDelete,
+    );
+  const canExport = canExportDocuments(user);
 
-  const resource = useResource<RondaSchedule[]>('/api/ronda/schedules')
-  const housesResource = useResource<HouseArrears[]>(canManage ? '/api/ketua/houses/arrears' : null)
+  const resource = useResource<RondaSchedule[]>("/api/ronda/schedules");
+  const housesResource = useResource<HouseArrears[]>(
+    canManage ? "/api/ketua/houses/arrears" : null,
+  );
 
-  const [dialogOpen, setDialogOpen] = useState(false)
-  const [editingId, setEditingId] = useState<number | null>(null)
-  const [dayKey, setDayKey] = useState<RondaDayKey>('SENIN')
-  const [selectedHouseId, setSelectedHouseId] = useState<string>('')
-  const [notes, setNotes] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [deletingId, setDeletingId] = useState<number | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [panelDayFilter, setPanelDayFilter] = useState<'ALL' | RondaDayKey>('ALL')
-  const [panelBlockFilter, setPanelBlockFilter] = useState('ALL')
-  const [panelSearchQuery, setPanelSearchQuery] = useState('')
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [dayKey, setDayKey] = useState<RondaDayKey>("SENIN");
+  const [selectedHouseId, setSelectedHouseId] = useState<string>("");
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [panelDayFilter, setPanelDayFilter] = useState<"ALL" | RondaDayKey>(
+    "ALL",
+  );
+  const [panelBlockFilter, setPanelBlockFilter] = useState("ALL");
+  const [panelSearchQuery, setPanelSearchQuery] = useState("");
 
-  const [modalBlockFilter, setModalBlockFilter] = useState('ALL')
-  const [modalHouseSearch, setModalHouseSearch] = useState('')
+  const [modalBlockFilter, setModalBlockFilter] = useState("ALL");
+  const [modalHouseSearch, setModalHouseSearch] = useState("");
 
-  const schedules = resource.data ?? []
-  const houses = (housesResource.data ?? []).filter((h) => h.isActive)
-  const todayKey = getTodayRondaDayKey()
+  const schedules = resource.data ?? [];
+  const houses = (housesResource.data ?? []).filter((h) => h.isActive);
+  const todayKey = getTodayRondaDayKey();
 
   // Ambil daftar blok unik dari seluruh jadwal yang terdaftar
-  const availableScheduleBlocks = Array.from(new Set(schedules.map((s) => s.blockCode).filter(Boolean))).sort()
+  const availableScheduleBlocks = Array.from(
+    new Set(schedules.map((s) => s.blockCode).filter(Boolean)),
+  ).sort();
 
   // Filter jadwal ronda berdasarkan hari, blok, dan pencarian nomor rumah/nama
   const filteredSchedules = schedules.filter((s) => {
-    if (panelDayFilter !== 'ALL' && s.dayKey !== panelDayFilter) {
-      return false
+    if (panelDayFilter !== "ALL" && s.dayKey !== panelDayFilter) {
+      return false;
     }
-    if (panelBlockFilter !== 'ALL' && s.blockCode !== panelBlockFilter) {
-      return false
+    if (panelBlockFilter !== "ALL" && s.blockCode !== panelBlockFilter) {
+      return false;
     }
     if (panelSearchQuery.trim()) {
-      const q = panelSearchQuery.toLowerCase().trim()
-      const matchCode = s.houseCode.toLowerCase().includes(q)
-      const matchBlock = s.blockCode.toLowerCase().includes(q)
-      const matchNum = s.houseNumber.toLowerCase().includes(q)
-      const matchHead = (s.headName ?? '').toLowerCase().includes(q)
-      const matchNotes = (s.notes ?? '').toLowerCase().includes(q)
-      return matchCode || matchBlock || matchNum || matchHead || matchNotes
+      const q = panelSearchQuery.toLowerCase().trim();
+      const matchCode = s.houseCode.toLowerCase().includes(q);
+      const matchBlock = s.blockCode.toLowerCase().includes(q);
+      const matchNum = s.houseNumber.toLowerCase().includes(q);
+      const matchHead = (s.headName ?? "").toLowerCase().includes(q);
+      const matchNotes = (s.notes ?? "").toLowerCase().includes(q);
+      return matchCode || matchBlock || matchNum || matchHead || matchNotes;
     }
-    return true
-  })
+    return true;
+  });
 
   // Kumpulan houseId yang sudah masuk ke jadwal ronda (jika sedang edit, jangan kecualikan rumah yang sedang diedit)
   const scheduledHouseIds = new Set(
     schedules
       .filter((s) => editingId === null || s.id !== editingId)
       .map((s) => s.houseId),
-  )
+  );
 
   // Hanya tampilkan rumah yang BELUM terjadwal ronda
-  const unscheduledHouses = houses.filter((h) => !scheduledHouseIds.has(h.houseId))
+  const unscheduledHouses = houses.filter(
+    (h) => !scheduledHouseIds.has(h.houseId),
+  );
 
-  const availableModalBlocks = Array.from(new Set(unscheduledHouses.map((h) => h.blockCode).filter(Boolean))).sort()
+  const availableModalBlocks = Array.from(
+    new Set(unscheduledHouses.map((h) => h.blockCode).filter(Boolean)),
+  ).sort();
 
   const filteredModalHouses = unscheduledHouses.filter((h) => {
-    if (modalBlockFilter !== 'ALL' && h.blockCode !== modalBlockFilter) {
-      return false
+    if (modalBlockFilter !== "ALL" && h.blockCode !== modalBlockFilter) {
+      return false;
     }
     if (modalHouseSearch.trim()) {
-      const q = modalHouseSearch.toLowerCase().trim()
-      const matchCode = h.houseCode.toLowerCase().includes(q)
-      const matchBlock = h.blockCode.toLowerCase().includes(q)
-      const matchNum = h.houseNumber.toLowerCase().includes(q)
-      const matchHead = h.headName.toLowerCase().includes(q)
-      return matchCode || matchBlock || matchNum || matchHead
+      const q = modalHouseSearch.toLowerCase().trim();
+      const matchCode = h.houseCode.toLowerCase().includes(q);
+      const matchBlock = h.blockCode.toLowerCase().includes(q);
+      const matchNum = h.houseNumber.toLowerCase().includes(q);
+      const matchHead = h.headName.toLowerCase().includes(q);
+      return matchCode || matchBlock || matchNum || matchHead;
     }
-    return true
-  })
+    return true;
+  });
 
   function openAddModal(defaultDay?: RondaDayKey) {
-    setEditingId(null)
-    setDayKey(defaultDay ?? 'SENIN')
+    setEditingId(null);
+    setDayKey(defaultDay ?? "SENIN");
     // Pilih rumah pertama dari yang belum terjadwal
-    const firstUnscheduled = houses.find((h) => !schedules.some((s) => s.houseId === h.houseId))
-    setSelectedHouseId(firstUnscheduled ? String(firstUnscheduled.houseId) : '')
-    setNotes('')
-    setModalBlockFilter('ALL')
-    setModalHouseSearch('')
-    setError(null)
-    setSuccess(null)
-    setDialogOpen(true)
+    const firstUnscheduled = houses.find(
+      (h) => !schedules.some((s) => s.houseId === h.houseId),
+    );
+    setSelectedHouseId(
+      firstUnscheduled ? String(firstUnscheduled.houseId) : "",
+    );
+    setNotes("");
+    setModalBlockFilter("ALL");
+    setModalHouseSearch("");
+    setError(null);
+    setSuccess(null);
+    setDialogOpen(true);
   }
 
   function openEditModal(schedule: RondaSchedule) {
-    setEditingId(schedule.id)
-    setDayKey(schedule.dayKey)
-    setSelectedHouseId(String(schedule.houseId))
-    setNotes(schedule.notes ?? '')
-    setModalBlockFilter('ALL')
-    setModalHouseSearch('')
-    setError(null)
-    setSuccess(null)
-    setDialogOpen(true)
+    setEditingId(schedule.id);
+    setDayKey(schedule.dayKey);
+    setSelectedHouseId(String(schedule.houseId));
+    setNotes(schedule.notes ?? "");
+    setModalBlockFilter("ALL");
+    setModalHouseSearch("");
+    setError(null);
+    setSuccess(null);
+    setDialogOpen(true);
   }
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+    event.preventDefault();
     if (!selectedHouseId) {
-      setError('Pilih rumah terlebih dahulu.')
-      return
+      setError("Pilih rumah terlebih dahulu.");
+      return;
     }
 
-    setSaving(true)
-    setError(null)
-    setSuccess(null)
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
     try {
-      await api('/api/ronda/schedules', {
-        method: 'POST',
+      await api("/api/ronda/schedules", {
+        method: "POST",
         body: jsonBody({
           id: editingId,
           dayKey,
           houseId: Number(selectedHouseId),
           notes: notes.trim(),
         }),
-      })
-      setSuccess('Jadwal ronda berhasil disimpan.')
-      setDialogOpen(false)
-      await resource.reload()
+      });
+      setSuccess("Jadwal ronda berhasil disimpan.");
+      setDialogOpen(false);
+      await resource.reload();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Gagal menyimpan jadwal ronda.')
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Gagal menyimpan jadwal ronda.",
+      );
     } finally {
-      setSaving(false)
+      setSaving(false);
     }
   }
 
   async function handleDelete(id: number, houseCode: string, dayLabel: string) {
     if (!window.confirm(`Hapus rumah ${houseCode} dari jadwal ${dayLabel}?`)) {
-      return
+      return;
     }
 
-    setDeletingId(id)
-    setError(null)
-    setSuccess(null)
+    setDeletingId(id);
+    setError(null);
+    setSuccess(null);
     try {
       await api(`/api/ronda/schedules/${id}`, {
-        method: 'DELETE',
-      })
-      setSuccess(`Rumah ${houseCode} berhasil dihapus dari jadwal ronda.`)
-      await resource.reload()
+        method: "DELETE",
+      });
+      setSuccess(`Rumah ${houseCode} berhasil dihapus dari jadwal ronda.`);
+      await resource.reload();
     } catch (delError) {
-      setError(delError instanceof Error ? delError.message : 'Gagal menghapus jadwal ronda.')
+      setError(
+        delError instanceof Error
+          ? delError.message
+          : "Gagal menghapus jadwal ronda.",
+      );
     } finally {
-      setDeletingId(null)
+      setDeletingId(null);
     }
   }
 
@@ -3602,7 +5611,7 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
         <SectionTitle
           title="Jadwal Ronda Lingkungan"
           description="Pembagian regu ronda malam (Malam Senin s.d. Malam Minggu) untuk menjaga keamanan lingkungan."
-          action={(
+          action={
             <div className="arrears-heading-actions">
               {canExport && schedules.length > 0 && (
                 <>
@@ -3627,12 +5636,16 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
                 </>
               )}
               {canManage && (
-                <Button className="button-small" type="button" onClick={() => openAddModal()}>
+                <Button
+                  className="button-small"
+                  type="button"
+                  onClick={() => openAddModal()}
+                >
                   <Plus size={15} /> Tambah jadwal ronda
                 </Button>
               )}
             </div>
-          )}
+          }
         />
         {resource.error && <Notice>{resource.error}</Notice>}
         {error && <Notice>{error}</Notice>}
@@ -3642,49 +5655,60 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
         {schedules.length > 0 && (
           <div
             style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: '10px',
-              marginTop: '12px',
-              marginBottom: '6px',
-              padding: '10px 14px',
-              borderRadius: '10px',
-              background: '#f8faf9',
-              border: '1px solid #e2e8e4',
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "10px",
+              marginTop: "12px",
+              marginBottom: "6px",
+              padding: "10px 14px",
+              borderRadius: "10px",
+              background: "#f8faf9",
+              border: "1px solid #e2e8e4",
             }}
           >
             {/* Input Pencarian Nomor Rumah / Nama Warga / Catatan */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 200px', position: 'relative' }}>
-              <Search size={15} style={{ color: '#687e72', position: 'absolute', left: '10px' }} />
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                flex: "1 1 200px",
+                position: "relative",
+              }}
+            >
+              <Search
+                size={15}
+                style={{ color: "#687e72", position: "absolute", left: "10px" }}
+              />
               <input
                 type="text"
                 placeholder="Cari nomor rumah, nama warga, atau regu..."
                 value={panelSearchQuery}
                 onChange={(e) => setPanelSearchQuery(e.target.value)}
                 style={{
-                  width: '100%',
-                  paddingLeft: '32px',
-                  paddingRight: '10px',
-                  height: '34px',
-                  fontSize: '12px',
-                  borderRadius: '8px',
-                  border: '1px solid #ccd8d1',
-                  background: '#ffffff',
+                  width: "100%",
+                  paddingLeft: "32px",
+                  paddingRight: "10px",
+                  height: "34px",
+                  fontSize: "12px",
+                  borderRadius: "8px",
+                  border: "1px solid #ccd8d1",
+                  background: "#ffffff",
                 }}
               />
               {panelSearchQuery && (
                 <button
                   type="button"
-                  onClick={() => setPanelSearchQuery('')}
+                  onClick={() => setPanelSearchQuery("")}
                   style={{
-                    position: 'absolute',
-                    right: '8px',
-                    background: 'transparent',
-                    border: 'none',
-                    color: '#83958b',
-                    cursor: 'pointer',
-                    padding: '2px',
+                    position: "absolute",
+                    right: "8px",
+                    background: "transparent",
+                    border: "none",
+                    color: "#83958b",
+                    cursor: "pointer",
+                    padding: "2px",
                   }}
                   title="Hapus pencarian"
                 >
@@ -3694,25 +5718,31 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
             </div>
 
             {/* Filter Malam Ronda (Hari) */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ fontSize: '11px', color: '#687e72', fontWeight: 600 }}>Hari:</span>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              <span
+                style={{ fontSize: "11px", color: "#687e72", fontWeight: 600 }}
+              >
+                Hari:
+              </span>
               <select
                 value={panelDayFilter}
-                onChange={(e) => setPanelDayFilter(e.target.value as 'ALL' | RondaDayKey)}
+                onChange={(e) =>
+                  setPanelDayFilter(e.target.value as "ALL" | RondaDayKey)
+                }
                 style={{
-                  height: '34px',
-                  fontSize: '12px',
-                  borderRadius: '8px',
-                  border: '1px solid #ccd8d1',
-                  background: '#ffffff',
-                  padding: '0 8px',
-                  cursor: 'pointer',
+                  height: "34px",
+                  fontSize: "12px",
+                  borderRadius: "8px",
+                  border: "1px solid #ccd8d1",
+                  background: "#ffffff",
+                  padding: "0 8px",
+                  cursor: "pointer",
                 }}
               >
                 <option value="ALL">Semua Malam (7 Hari)</option>
                 {RONDA_DAYS.map((d) => (
                   <option key={d.key} value={d.key}>
-                    {d.label} {d.key === todayKey ? '★ Hari Ini' : ''}
+                    {d.label} {d.key === todayKey ? "★ Hari Ini" : ""}
                   </option>
                 ))}
               </select>
@@ -3720,19 +5750,29 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
 
             {/* Filter Blok */}
             {availableScheduleBlocks.length > 0 && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '11px', color: '#687e72', fontWeight: 600 }}>Blok:</span>
+              <div
+                style={{ display: "flex", alignItems: "center", gap: "6px" }}
+              >
+                <span
+                  style={{
+                    fontSize: "11px",
+                    color: "#687e72",
+                    fontWeight: 600,
+                  }}
+                >
+                  Blok:
+                </span>
                 <select
                   value={panelBlockFilter}
                   onChange={(e) => setPanelBlockFilter(e.target.value)}
                   style={{
-                    height: '34px',
-                    fontSize: '12px',
-                    borderRadius: '8px',
-                    border: '1px solid #ccd8d1',
-                    background: '#ffffff',
-                    padding: '0 8px',
-                    cursor: 'pointer',
+                    height: "34px",
+                    fontSize: "12px",
+                    borderRadius: "8px",
+                    border: "1px solid #ccd8d1",
+                    background: "#ffffff",
+                    padding: "0 8px",
+                    cursor: "pointer",
                   }}
                 >
                   <option value="ALL">Semua Blok</option>
@@ -3751,112 +5791,159 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
           <LoadingState label="Memuat daftar jadwal ronda..." />
         ) : (
           <div className="ronda-days-grid">
-            {RONDA_DAYS
-              .filter((day) => panelDayFilter === 'ALL' || day.key === panelDayFilter)
-              .map((day) => {
-                const daySchedules = filteredSchedules.filter((s) => s.dayKey === day.key)
-                const totalInDay = schedules.filter((s) => s.dayKey === day.key).length
-                const isToday = day.key === todayKey
+            {RONDA_DAYS.filter(
+              (day) => panelDayFilter === "ALL" || day.key === panelDayFilter,
+            ).map((day) => {
+              const daySchedules = filteredSchedules.filter(
+                (s) => s.dayKey === day.key,
+              );
+              const totalInDay = schedules.filter(
+                (s) => s.dayKey === day.key,
+              ).length;
+              const isToday = day.key === todayKey;
 
-                return (
-                  <div
-                    key={day.key}
-                    className={`ronda-day-card ${isToday ? 'active-today' : ''}`}
-                  >
-                    <div className="ronda-day-header">
-                      <div>
-                        <strong>{day.label}</strong>
-                        {isToday && <span className="ronda-today-pill" style={{ marginLeft: '6px' }}>HARI INI</span>}
-                      </div>
-                      <span className="ronda-badge">
-                        {panelBlockFilter !== 'ALL' || panelSearchQuery.trim()
-                          ? `${daySchedules.length} / ${totalInDay} rumah`
-                          : `${daySchedules.length} rumah`}
-                      </span>
+              return (
+                <div
+                  key={day.key}
+                  className={`ronda-day-card ${isToday ? "active-today" : ""}`}
+                >
+                  <div className="ronda-day-header">
+                    <div>
+                      <strong>{day.label}</strong>
+                      {isToday && (
+                        <span
+                          className="ronda-today-pill"
+                          style={{ marginLeft: "6px" }}
+                        >
+                          HARI INI
+                        </span>
+                      )}
                     </div>
+                    <span className="ronda-badge">
+                      {panelBlockFilter !== "ALL" || panelSearchQuery.trim()
+                        ? `${daySchedules.length} / ${totalInDay} rumah`
+                        : `${daySchedules.length} rumah`}
+                    </span>
+                  </div>
 
-                    {daySchedules.length === 0 ? (
-                      <p style={{ margin: '8px 0', fontSize: '11px', color: '#88988e', fontStyle: 'italic' }}>
-                        {panelBlockFilter !== 'ALL' || panelSearchQuery.trim()
-                          ? 'Tidak ada rumah cocok dengan filter.'
-                          : 'Belum ada rumah terjadwal.'}
-                      </p>
-                    ) : (
-                      <div className="ronda-house-list">
-                        {daySchedules.map((schedule) => {
-                          const isMyHouse = user?.houseId === schedule.houseId
-                          return (
-                            <div
-                              key={schedule.id}
-                              className={`ronda-house-item ${isMyHouse ? 'my-house' : ''}`}
-                            >
-                              <div className="ronda-house-info">
-                                <strong>
-                                  {schedule.houseCode}
-                                  {isMyHouse && <small style={{ color: '#1f604b', marginLeft: '4px' }}>(Rumah Anda)</small>}
-                                </strong>
-                                <span>{schedule.headName ?? 'Warga'} (Blok {schedule.blockCode})</span>
-                                {schedule.notes && (
-                                  <small style={{ color: '#446654', fontStyle: 'italic' }}>“{schedule.notes}”</small>
+                  {daySchedules.length === 0 ? (
+                    <p
+                      style={{
+                        margin: "8px 0",
+                        fontSize: "11px",
+                        color: "#88988e",
+                        fontStyle: "italic",
+                      }}
+                    >
+                      {panelBlockFilter !== "ALL" || panelSearchQuery.trim()
+                        ? "Tidak ada rumah cocok dengan filter."
+                        : "Belum ada rumah terjadwal."}
+                    </p>
+                  ) : (
+                    <div className="ronda-house-list">
+                      {daySchedules.map((schedule) => {
+                        const isMyHouse = user?.houseId === schedule.houseId;
+                        return (
+                          <div
+                            key={schedule.id}
+                            className={`ronda-house-item ${isMyHouse ? "my-house" : ""}`}
+                          >
+                            <div className="ronda-house-info">
+                              <strong>
+                                {schedule.houseCode}
+                                {isMyHouse && (
+                                  <small
+                                    style={{
+                                      color: "#1f604b",
+                                      marginLeft: "4px",
+                                    }}
+                                  >
+                                    (Rumah Anda)
+                                  </small>
                                 )}
-                                {schedule.phone && (
-                                  <a
-                                    href={`https://wa.me/${schedule.phone.replace(/[^0-9]/g, '').replace(/^0/, '62')}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="wa-link"
-                                    style={{ marginTop: '2px', fontSize: '11px' }}
-                                  >
-                                    <MessageCircle size={11} /> {schedule.phone}
-                                  </a>
-                                )}
-                              </div>
-
-                              {canManage && (
-                                <div className="ronda-house-actions">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    className="button-small"
-                                    onClick={() => openEditModal(schedule)}
-                                    disabled={deletingId === schedule.id}
-                                    title="Ubah jadwal"
-                                  >
-                                    <Pencil size={13} />
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    className="button-small"
-                                    onClick={() => void handleDelete(schedule.id, schedule.houseCode, schedule.dayLabel)}
-                                    disabled={deletingId === schedule.id}
-                                    title="Hapus dari jadwal"
-                                    style={{ color: '#a2483e' }}
-                                  >
-                                    <Trash2 size={13} />
-                                  </Button>
-                                </div>
+                              </strong>
+                              <span>
+                                {schedule.headName ?? "Warga"} (Blok{" "}
+                                {schedule.blockCode})
+                              </span>
+                              {schedule.notes && (
+                                <small
+                                  style={{
+                                    color: "#446654",
+                                    fontStyle: "italic",
+                                  }}
+                                >
+                                  “{schedule.notes}”
+                                </small>
+                              )}
+                              {schedule.phone && (
+                                <a
+                                  href={`https://wa.me/${schedule.phone.replace(/[^0-9]/g, "").replace(/^0/, "62")}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="wa-link"
+                                  style={{ marginTop: "2px", fontSize: "11px" }}
+                                >
+                                  <MessageCircle size={11} /> {schedule.phone}
+                                </a>
                               )}
                             </div>
-                          )
-                        })}
-                      </div>
-                    )}
 
-                    {canManage && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="button-small"
-                        onClick={() => openAddModal(day.key)}
-                        style={{ marginTop: '10px', alignSelf: 'flex-start', fontSize: '11px' }}
-                      >
-                        <Plus size={13} /> Tambah ke {day.label}
-                      </Button>
-                    )}
-                  </div>
-                )
-              })}
+                            {canManage && (
+                              <div className="ronda-house-actions">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  className="button-small"
+                                  onClick={() => openEditModal(schedule)}
+                                  disabled={deletingId === schedule.id}
+                                  title="Ubah jadwal"
+                                >
+                                  <Pencil size={13} />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  className="button-small"
+                                  onClick={() =>
+                                    void handleDelete(
+                                      schedule.id,
+                                      schedule.houseCode,
+                                      schedule.dayLabel,
+                                    )
+                                  }
+                                  disabled={deletingId === schedule.id}
+                                  title="Hapus dari jadwal"
+                                  style={{ color: "#a2483e" }}
+                                >
+                                  <Trash2 size={13} />
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {canManage && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="button-small"
+                      onClick={() => openAddModal(day.key)}
+                      style={{
+                        marginTop: "10px",
+                        alignSelf: "flex-start",
+                        fontSize: "11px",
+                      }}
+                    >
+                      <Plus size={13} /> Tambah ke {day.label}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </Card>
@@ -3867,32 +5954,39 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
           role="dialog"
           aria-modal="true"
           style={{
-            position: 'fixed',
+            position: "fixed",
             inset: 0,
-            background: 'rgba(15, 30, 24, 0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            background: "rgba(15, 30, 24, 0.45)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
             zIndex: 999,
-            padding: '16px',
+            padding: "16px",
           }}
           onClick={(e) => {
-            if (e.target === e.currentTarget) setDialogOpen(false)
+            if (e.target === e.currentTarget) setDialogOpen(false);
           }}
         >
           <div
             style={{
-              background: '#ffffff',
-              borderRadius: '14px',
-              maxWidth: '460px',
-              width: '100%',
-              padding: '24px',
-              boxShadow: '0 12px 36px rgba(0, 0, 0, 0.16)',
+              background: "#ffffff",
+              borderRadius: "14px",
+              maxWidth: "460px",
+              width: "100%",
+              padding: "24px",
+              boxShadow: "0 12px 36px rgba(0, 0, 0, 0.16)",
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-              <h3 style={{ margin: 0, fontSize: '17px', color: '#16382c' }}>
-                {editingId ? 'Ubah Jadwal Ronda' : 'Tambah Jadwal Ronda'}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: "16px",
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: "17px", color: "#16382c" }}>
+                {editingId ? "Ubah Jadwal Ronda" : "Tambah Jadwal Ronda"}
               </h3>
               <Button
                 type="button"
@@ -3906,7 +6000,10 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
 
             {error && <Notice>{error}</Notice>}
 
-            <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <form
+              onSubmit={handleSave}
+              style={{ display: "flex", flexDirection: "column", gap: "14px" }}
+            >
               <label className="field">
                 <span>Hari Ronda (Malam)</span>
                 <select
@@ -3915,73 +6012,101 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
                   required
                 >
                   {RONDA_DAYS.map((d) => (
-                    <option key={d.key} value={d.key}>{d.label}</option>
+                    <option key={d.key} value={d.key}>
+                      {d.label}
+                    </option>
                   ))}
                 </select>
               </label>
 
               <div className="field">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    marginBottom: "4px",
+                  }}
+                >
                   <span>Pilih Rumah Warga</span>
-                  <span style={{ fontSize: '11px', color: '#687e72' }}>
-                    {filteredModalHouses.length} dari {unscheduledHouses.length} rumah belum terjadwal
+                  <span style={{ fontSize: "11px", color: "#687e72" }}>
+                    {filteredModalHouses.length} dari {unscheduledHouses.length}{" "}
+                    rumah belum terjadwal
                   </span>
                 </div>
 
                 {/* Filter Blok dan Pencarian Nomor Rumah di dalam Modal */}
-                <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
+                <div
+                  style={{ display: "flex", gap: "6px", marginBottom: "8px" }}
+                >
                   {availableModalBlocks.length > 0 && (
                     <select
                       value={modalBlockFilter}
                       onChange={(e) => setModalBlockFilter(e.target.value)}
                       style={{
-                        height: '32px',
-                        fontSize: '11px',
-                        borderRadius: '6px',
-                        border: '1px solid #ccd8d1',
-                        background: '#ffffff',
-                        padding: '0 6px',
-                        cursor: 'pointer',
-                        flex: '0 0 auto',
+                        height: "32px",
+                        fontSize: "11px",
+                        borderRadius: "6px",
+                        border: "1px solid #ccd8d1",
+                        background: "#ffffff",
+                        padding: "0 6px",
+                        cursor: "pointer",
+                        flex: "0 0 auto",
                       }}
                       title="Filter Blok"
                     >
                       <option value="ALL">Semua Blok</option>
                       {availableModalBlocks.map((blk) => (
-                        <option key={blk} value={blk}>Blok {blk}</option>
+                        <option key={blk} value={blk}>
+                          Blok {blk}
+                        </option>
                       ))}
                     </select>
                   )}
-                  <div style={{ display: 'flex', alignItems: 'center', position: 'relative', flex: 1 }}>
-                    <Search size={13} style={{ color: '#687e72', position: 'absolute', left: '8px' }} />
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      position: "relative",
+                      flex: 1,
+                    }}
+                  >
+                    <Search
+                      size={13}
+                      style={{
+                        color: "#687e72",
+                        position: "absolute",
+                        left: "8px",
+                      }}
+                    />
                     <input
                       type="text"
                       placeholder="Cari nomor/nama..."
                       value={modalHouseSearch}
                       onChange={(e) => setModalHouseSearch(e.target.value)}
                       style={{
-                        width: '100%',
-                        paddingLeft: '26px',
-                        paddingRight: '22px',
-                        height: '32px',
-                        fontSize: '11px',
-                        borderRadius: '6px',
-                        border: '1px solid #ccd8d1',
-                        background: '#ffffff',
+                        width: "100%",
+                        paddingLeft: "26px",
+                        paddingRight: "22px",
+                        height: "32px",
+                        fontSize: "11px",
+                        borderRadius: "6px",
+                        border: "1px solid #ccd8d1",
+                        background: "#ffffff",
                       }}
                     />
                     {modalHouseSearch && (
                       <button
                         type="button"
-                        onClick={() => setModalHouseSearch('')}
+                        onClick={() => setModalHouseSearch("")}
                         style={{
-                          position: 'absolute',
-                          right: '6px',
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#83958b',
-                          cursor: 'pointer',
-                          padding: '2px',
+                          position: "absolute",
+                          right: "6px",
+                          background: "transparent",
+                          border: "none",
+                          color: "#83958b",
+                          cursor: "pointer",
+                          padding: "2px",
                         }}
                       >
                         <X size={12} />
@@ -3998,14 +6123,17 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
                   <option value="">-- Pilih nomor rumah --</option>
                   {filteredModalHouses.map((h) => (
                     <option key={h.houseId} value={h.houseId}>
-                      {h.houseCode} — {h.headName || 'Warga'} (Blok {h.blockCode})
+                      {h.houseCode} — {h.headName || "Warga"} (Blok{" "}
+                      {h.blockCode})
                     </option>
                   ))}
                 </select>
               </div>
 
               <label className="field">
-                <span>Catatan / Keterangan <small>(opsional)</small></span>
+                <span>
+                  Catatan / Keterangan <small>(opsional)</small>
+                </span>
                 <input
                   maxLength={100}
                   placeholder="Contoh: Koordinator regu, Jam 23:00"
@@ -4014,7 +6142,14 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
                 />
               </label>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '10px' }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "8px",
+                  marginTop: "10px",
+                }}
+              >
                 <Button
                   type="button"
                   variant="secondary"
@@ -4029,7 +6164,7 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
                   className="button-small"
                   disabled={saving || !selectedHouseId}
                 >
-                  {saving ? 'Menyimpan...' : 'Simpan Jadwal'}
+                  {saving ? "Menyimpan..." : "Simpan Jadwal"}
                 </Button>
               </div>
             </form>
@@ -4037,5 +6172,5 @@ export function RondaPanel({ readonly = false }: { readonly?: boolean }) {
         </div>
       )}
     </div>
-  )
+  );
 }

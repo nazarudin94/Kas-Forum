@@ -1,4 +1,4 @@
-import { getSupabase, getSupabaseSchema } from './supabase'
+import { getSupabase } from './supabase'
 
 type Row = Record<string, any>
 
@@ -126,6 +126,7 @@ function mapPayment(row: Row) {
     submittedBy: row.users?.full_name,
     verifiedAt: row.verified_at,
     verifierName: row.verifier_name ?? row.users?.full_name,
+    treasuryReceivedAt: row.treasury_received_at,
   }
 }
 
@@ -201,7 +202,6 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       body: {
         ...(method === 'GET' ? { action: 'list' } : body),
         houseId: Number(tenantAccountsMatch[1]),
-        schema: getSupabaseSchema(),
       },
     })
     if (error) {
@@ -250,7 +250,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (path === '/api/public/claim-house' && method === 'POST') {
     const payload = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
     // 1. Coba eksekusi melalui PostgreSQL RPC claim_warga_account terlebih dahulu
-    // Ini menjamin query langsung dieksekusi di schema aktif (dev saat local, public saat production)
+    // RPC selalu dieksekusi pada schema public.
     const { data: rpcData, error: rpcError } = await supabase.rpc('claim_warga_account', {
       requested_house_id: Number(payload.houseId),
       requested_claim_code: String(payload.claimCode ?? '').trim().toUpperCase(),
@@ -271,13 +271,9 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     }
 
     // 2. Jika RPC belum ada di database, gunakan fallback Edge Function claim-warga-account
-    if (rpcError && (rpcError.code === 'PGRST202' || rpcError.message?.includes('not found') || rpcError.message?.includes('function dev.claim_warga_account') || rpcError.message?.includes('function public.claim_warga_account'))) {
-      const payloadBody = {
-        ...payload,
-        schema: getSupabaseSchema(),
-      }
+    if (rpcError && (rpcError.code === 'PGRST202' || rpcError.message?.includes('not found') || rpcError.message?.includes('function public.claim_warga_account'))) {
       const { data, error } = await supabase.functions.invoke('claim-warga-account', {
-        body: payloadBody,
+        body: payload,
       })
       if (error) {
         let message = error.message
@@ -357,6 +353,26 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     return { message: 'Profil berhasil diperbarui.' } as T
   }
 
+  if (path === '/api/warga/documents' && method === 'GET') {
+    const rows = unwrapRows(await supabase
+      .from('resident_documents')
+      .select('id, house_id, resident_type, resident_name, document_type, submission_method, object_path, status, review_note, uploaded_at, reviewed_at')
+      .order('document_type'))
+    return rows.map((row) => ({
+      id: Number(row.id),
+      houseId: Number(row.house_id),
+      residentType: row.resident_type,
+      residentName: row.resident_name,
+      documentType: row.document_type,
+      submissionMethod: row.submission_method,
+      objectPath: row.object_path ?? null,
+      status: row.status,
+      reviewNote: row.review_note ?? null,
+      uploadedAt: row.uploaded_at,
+      reviewedAt: row.reviewed_at ?? null,
+    })) as T
+  }
+
   if (path === '/api/warga/payments' && method === 'GET') {
     const rows = unwrapRows(await supabase
       .from('payments')
@@ -384,10 +400,20 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     return rows.map((row) => mapPayment(row as Row)) as T
   }
 
+  if (path === '/api/bendahara/payments/awaiting-treasury' && method === 'GET') {
+    const rows = unwrapRows(await supabase
+      .from('payments')
+      .select('id, bill_id, house_id, fund_id, income_source, amount_paid, payment_method, status, verified_at, created_at, finance_funds(name), houses(house_code), users!payments_verified_by_fkey(full_name)')
+      .eq('status', 'APPROVED')
+      .is('treasury_received_at', null)
+      .order('verified_at', { ascending: true }))
+    return rows.map((row) => mapPayment(row as Row)) as T
+  }
+
   if (path === '/api/bendahara/payments/approved-monthly' && method === 'GET') {
     const rows = unwrapRows(await supabase
       .from('payments')
-      .select('id, bill_id, house_id, fund_id, amount_paid, payment_method, status, created_at, verified_at, finance_funds!inner(name, type), houses!inner(house_code, block_code), bills!inner(period_key)')
+      .select('id, bill_id, house_id, fund_id, amount_paid, payment_method, status, created_at, verified_at, treasury_received_at, finance_funds!inner(name, type), houses!inner(house_code, block_code), bills!inner(period_key)')
       .eq('status', 'APPROVED')
       .eq('finance_funds.type', 'RECURRING')
       .not('bill_id', 'is', null)
@@ -404,6 +430,14 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       requested_reason: String(body.reason ?? ''),
     }))
     return { message: 'Status pembayaran berhasil diperbarui.' } as T
+  }
+
+  const treasuryReceiptMatch = path.match(/^\/api\/bendahara\/payments\/(\d+)\/receive$/)
+  if (treasuryReceiptMatch && method === 'POST') {
+    unwrap(await supabase.rpc('confirm_treasury_payment_receipt', {
+      requested_payment_id: Number(treasuryReceiptMatch[1]),
+    }))
+    return { message: 'Penerimaan pembayaran oleh Bendahara utama berhasil dicatat.' } as T
   }
 
   if (path === '/api/bendahara/funds' && method === 'GET') {
@@ -517,9 +551,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     const resetBody = resetUserMatch
       ? { userId: resetUserMatch[1] }
       : { wargaId: Number(resetWargaMatch![1]) }
-    const { data, error } = await supabase.functions.invoke('reset-warga-password', {
-      body: { ...resetBody, schema: getSupabaseSchema() },
-    })
+    const { data, error } = await supabase.functions.invoke('reset-warga-password', { body: resetBody })
     if (error) {
       let message = error.message
       if ('context' in error && error.context instanceof Response) {
@@ -591,14 +623,84 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     }) as T
   }
 
-  if (path === '/api/sekretaris/warga/verify-docs' && method === 'POST') {
-    unwrap(await supabase.rpc('set_warga_doc_verification', {
-      requested_warga_id: body.wargaId ? Number(body.wargaId) : null,
-      requested_ktp_verified: Boolean(body.ktpVerified),
-      requested_kk_verified: Boolean(body.kkVerified),
-      requested_house_id: body.houseId ? Number(body.houseId) : null,
+  if (path === '/api/sekretaris/resident-documents/pending-count' && method === 'GET') {
+    const { count, error } = await supabase
+      .from('resident_documents')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'PENDING')
+      .eq('submission_method', 'DIGITAL')
+    if (error) throw toError(error)
+    if (count === null) throw new Error('Jumlah dokumen digital yang menunggu verifikasi tidak tersedia.')
+    return count as T
+  }
+
+  if (path === '/api/sekretaris/resident-documents/pending' && method === 'GET') {
+    const rows = unwrapRows(await supabase
+      .from('resident_documents')
+      .select('id, house_id, resident_type, resident_name, document_type, submission_method, object_path, status, review_note, uploaded_at, reviewed_at')
+      .eq('status', 'PENDING')
+      .eq('submission_method', 'DIGITAL')
+      .order('house_id')
+      .order('uploaded_at'))
+    return rows.map((row) => ({
+      id: Number(row.id),
+      houseId: Number(row.house_id),
+      residentType: row.resident_type,
+      residentName: row.resident_name,
+      documentType: row.document_type,
+      submissionMethod: row.submission_method,
+      objectPath: row.object_path ?? null,
+      status: row.status,
+      reviewNote: row.review_note ?? null,
+      uploadedAt: row.uploaded_at,
+      reviewedAt: row.reviewed_at ?? null,
+    })) as T
+  }
+
+  const houseDocumentsMatch = path.match(/^\/api\/sekretaris\/houses\/(\d+)\/documents$/)
+  if (houseDocumentsMatch && method === 'GET') {
+    const rows = unwrapRows(await supabase.rpc('get_house_resident_document_status', {
+      requested_house_id: Number(houseDocumentsMatch[1]),
     }))
-    return { message: 'Status verifikasi berkas administrasi berhasil diperbarui.' } as T
+    return rows.map((result) => {
+      const row = result as Row
+      return {
+        id: row.id === null ? null : Number(row.id),
+        userId: row.user_id ?? null,
+        wargaId: row.warga_id === null ? null : Number(row.warga_id),
+        houseId: Number(row.house_id),
+        residentType: row.resident_type,
+        residentName: row.resident_name,
+        documentType: row.document_type,
+        submissionMethod: row.submission_method ?? null,
+        objectPath: row.object_path ?? null,
+        status: row.status ?? null,
+        reviewNote: row.review_note ?? null,
+        uploadedAt: row.uploaded_at ?? null,
+        reviewedAt: row.reviewed_at ?? null,
+      }
+    }) as T
+  }
+
+  if (path === '/api/sekretaris/resident-documents/physical' && method === 'POST') {
+    unwrap(await supabase.rpc('submit_resident_document_physical', {
+      requested_document_type: String(body.documentType ?? ''),
+      requested_user_id: body.userId ? String(body.userId) : null,
+      requested_warga_id: body.wargaId ? Number(body.wargaId) : null,
+      requested_house_id: Number(body.houseId),
+      requested_received: Boolean(body.received),
+    }))
+    return { message: 'Status penyerahan berkas fisik berhasil diperbarui.' } as T
+  }
+
+  const documentReviewMatch = path.match(/^\/api\/sekretaris\/resident-documents\/(\d+)\/review$/)
+  if (documentReviewMatch && method === 'POST') {
+    unwrap(await supabase.rpc('review_resident_document', {
+      requested_document_id: Number(documentReviewMatch[1]),
+      requested_status: String(body.status ?? ''),
+      requested_note: body.note ? String(body.note) : null,
+    }))
+    return { message: 'Status dokumen berhasil diperbarui.' } as T
   }
 
   if (path === '/api/sekretaris/warga/delete' && method === 'POST') {
