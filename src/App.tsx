@@ -13,7 +13,7 @@ function SplashLoader() {
   return (
     <div
       style={{
-        minHeight: '100dvh',
+        minHeight: '100vh',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
