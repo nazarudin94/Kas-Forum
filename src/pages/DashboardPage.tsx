@@ -463,11 +463,13 @@ export function DashboardPage() {
             <div>
               <span className="eyebrow">{details.label.toUpperCase()}</span>
               <h1>{pageTitle}</h1>
-              <p>
-                {activeTab === 'overview' && role !== 'ADMIN'
-                  ? `Halo, ${user?.fullName}. Berikut kondisi kas terbaru.`
-                  : details.subtitle}
-              </p>
+              {!(role === 'WARGA' && activeTab === 'pengurus') && (
+                <p>
+                  {activeTab === 'overview' && role !== 'ADMIN'
+                    ? `Halo, ${user?.fullName}. Berikut kondisi kas terbaru.`
+                    : details.subtitle}
+                </p>
+              )}
             </div>
             <span className="today-label">
               <span className="live-dot" />
@@ -484,7 +486,10 @@ export function DashboardPage() {
           {canViewOverview && activeTab !== 'profile' && summaryLoading && !summary && (
             <LoadingState label="Memuat ringkasan kas..." />
           )}
-          {canViewOverview && activeTab !== 'profile' && summary && <SummaryCards summary={summary} />}
+          {canViewOverview &&
+            activeTab !== 'profile' &&
+            !(role === 'WARGA' && activeTab === 'pengurus') &&
+            summary && <SummaryCards summary={summary} />}
 
           {canViewOverview && summary && activeTab === 'overview' && (
             <DashboardOverview role={role} summary={summary} />
