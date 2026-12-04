@@ -603,6 +603,37 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     }) as T
   }
 
+  if (path === '/api/sekretaris/resident-documents/pending-count' && method === 'GET') {
+    const { count, error } = await supabase
+      .from('resident_documents')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'PENDING')
+    if (error) throw toError(error)
+    if (count === null) throw new Error('Jumlah dokumen digital yang menunggu verifikasi tidak tersedia.')
+    return count as T
+  }
+
+  if (path === '/api/sekretaris/resident-documents/pending' && method === 'GET') {
+    const rows = unwrapRows(await supabase
+      .from('resident_documents')
+      .select('id, house_id, resident_type, resident_name, document_type, object_path, status, review_note, uploaded_at, reviewed_at')
+      .eq('status', 'PENDING')
+      .order('house_id')
+      .order('uploaded_at'))
+    return rows.map((row) => ({
+      id: Number(row.id),
+      houseId: Number(row.house_id),
+      residentType: row.resident_type,
+      residentName: row.resident_name,
+      documentType: row.document_type,
+      objectPath: row.object_path,
+      status: row.status,
+      reviewNote: row.review_note ?? null,
+      uploadedAt: row.uploaded_at,
+      reviewedAt: row.reviewed_at ?? null,
+    })) as T
+  }
+
   const houseDocumentsMatch = path.match(/^\/api\/sekretaris\/houses\/(\d+)\/documents$/)
   if (houseDocumentsMatch && method === 'GET') {
     const rows = unwrapRows(await supabase

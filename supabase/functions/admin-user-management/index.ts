@@ -320,6 +320,128 @@ Deno.serve(async (request) => {
       return jsonResponse(request, { message: 'Profil dan role pengguna berhasil diperbarui.' })
     }
 
+    if (body.action === 'reset-password') {
+      if (!validUserId(body.userId)) throw new HttpError('ID pengguna tidak valid.', 400)
+      if (body.userId === callerData.user.id) {
+        throw new HttpError('Gunakan alur pemulihan akun untuk mereset password sendiri.', 400)
+      }
+      const resetPassword = Deno.env.get('DEFAULT_RESET_PASSWORD')
+      if (!resetPassword) {
+        throw new HttpError('Secret DEFAULT_RESET_PASSWORD belum dikonfigurasi.', 500)
+      }
+
+      const { data: target, error: targetError } = await adminClient
+        .from('users')
+        .select('id, resident_type, roles!inner(role_key)')
+        .eq('id', body.userId)
+        .maybeSingle()
+      if (targetError) throw targetError
+      if (!target) throw new HttpError('Profil pengguna tidak ditemukan.', 404)
+      if (target.roles.role_key === 'WARGA') {
+        throw new HttpError('Gunakan reset password warga untuk akun dengan role WARGA.', 400)
+      }
+      if (target.resident_type === 'TENANT') {
+        throw new HttpError('Akun penyewa dikelola dari administrasi warga pada rumah terkait.', 403)
+      }
+
+      const { error: authError } = await adminClient.auth.admin.updateUserById(target.id, {
+        password: resetPassword,
+      })
+      if (authError) throw authError
+
+      const { error: profileError } = await adminClient
+        .from('users')
+        .update({ must_change_password: true, updated_at: new Date().toISOString() })
+        .eq('id', target.id)
+      if (profileError) {
+        throw new Error(`Password sudah diatur ulang, tetapi status profil gagal diperbarui: ${profileError.message}`)
+      }
+
+      return jsonResponse(request, {
+        message: 'Password pengguna berhasil direset.',
+        temporaryPassword: resetPassword,
+      })
+    }
+
+    if (body.action === 'delete') {
+      if (!validUserId(body.userId)) throw new HttpError('ID pengguna tidak valid.', 400)
+      if (body.userId === callerData.user.id) {
+        throw new HttpError('Anda tidak dapat menghapus akun sendiri.', 400)
+      }
+
+      const { data: target, error: targetError } = await adminClient
+        .from('users')
+        .select('id, role_id, is_active, resident_type, roles!inner(role_key)')
+        .eq('id', body.userId)
+        .maybeSingle()
+      if (targetError) throw targetError
+      if (!target) throw new HttpError('Profil pengguna tidak ditemukan.', 404)
+      if (target.resident_type === 'TENANT') {
+        throw new HttpError('Akun penyewa dikelola dari administrasi warga pada rumah terkait.', 403)
+      }
+
+      if (target.roles.role_key === 'ADMIN' && target.is_active) {
+        const { count, error: adminCountError } = await adminClient
+          .from('users')
+          .select('id', { count: 'exact', head: true })
+          .eq('role_id', target.role_id)
+          .eq('is_active', true)
+        if (adminCountError) throw adminCountError
+        if ((count ?? 0) <= 1) {
+          throw new HttpError('ADMIN aktif terakhir tidak dapat dihapus.', 409)
+        }
+      }
+
+      const [submittedPayments, verifiedPayments, createdExpenses, createdFunds, reviewedDocuments] = await Promise.all([
+        adminClient.from('payments').select('id').eq('submitted_by', target.id).limit(1),
+        adminClient.from('payments').select('id').eq('verified_by', target.id).limit(1),
+        adminClient.from('expenses').select('id').eq('created_by', target.id).limit(1),
+        adminClient.from('finance_funds').select('id').eq('created_by', target.id).limit(1),
+        adminClient.from('resident_documents').select('id').eq('reviewed_by', target.id).limit(1),
+      ])
+      const historyResults = [submittedPayments, verifiedPayments, createdExpenses, createdFunds, reviewedDocuments]
+      const historyError = historyResults.find((result) => result.error)?.error
+      if (historyError) throw historyError
+      if (historyResults.some((result) => result.data?.length)) {
+        throw new HttpError(
+          'Akun tercatat pada riwayat transaksi atau aktivitas, jadi tidak dapat dihapus. Nonaktifkan akun agar riwayat tetap utuh.',
+          409,
+        )
+      }
+
+      const { data: residentDocuments, error: documentsError } = target.roles.role_key === 'WARGA'
+        ? await adminClient.from('resident_documents').select('object_path').eq('user_id', target.id)
+        : { data: [], error: null }
+      if (documentsError) throw documentsError
+      if (!residentDocuments) throw new Error('Daftar dokumen warga tidak dikembalikan Supabase.')
+
+      const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(target.id)
+      if (authDeleteError) throw authDeleteError
+
+      if (residentDocuments.length) {
+        const { error: storageError } = await adminClient.storage
+          .from('resident-documents')
+          .remove(residentDocuments.map((document) => document.object_path))
+        if (storageError) {
+          console.error('Pembersihan berkas digital setelah penghapusan akun gagal:', storageError)
+          throw new Error('Akun sudah dihapus, tetapi berkas digital gagal dibersihkan. Minta administrator memeriksa bucket resident-documents.')
+        }
+
+        const { error: metadataError } = await adminClient
+          .from('resident_documents')
+          .delete()
+          .eq('user_id', target.id)
+        if (metadataError) {
+          console.error('Pembersihan metadata dokumen setelah penghapusan akun gagal:', metadataError)
+          throw new Error('Akun sudah dihapus dan file storage terhapus, tetapi metadata dokumen gagal dibersihkan.')
+        }
+      }
+
+      return jsonResponse(request, {
+        message: 'Akun dan profil login berhasil dihapus. Data rumah/warga dan riwayat keuangan tetap dipertahankan.',
+      })
+    }
+
     if (body.action === 'set-active') {
       if (!validUserId(body.userId) || typeof body.isActive !== 'boolean') {
         throw new HttpError('ID atau status pengguna tidak valid.', 400)

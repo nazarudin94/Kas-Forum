@@ -83,6 +83,7 @@ type PanelTab =
 interface WorkspaceProps {
   tab: PanelTab
   onFinanceChange?: () => Promise<void>
+  onResidentDocumentReviewed?: () => Promise<void>
 }
 
 export function WargaWorkspace({ tab, onFinanceChange = async () => {} }: WorkspaceProps) {
@@ -103,8 +104,8 @@ export function BendaharaWorkspace({ tab, onFinanceChange = async () => {} }: Wo
   return null
 }
 
-export function KetuaWorkspace({ tab }: WorkspaceProps) {
-  if (tab === 'arrears') return <ArrearsPanel />
+export function KetuaWorkspace({ tab, onResidentDocumentReviewed }: WorkspaceProps) {
+  if (tab === 'arrears') return <ArrearsPanel onResidentDocumentReviewed={onResidentDocumentReviewed} />
   if (tab === 'expenses') return <ReadonlyExpensePanel endpoint="/api/ketua/expenses" />
   if (tab === 'verification') return <VerificationPanel />
   return (
@@ -887,20 +888,32 @@ function PaymentReviewCard({
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [signedProofUrl, setSignedProofUrl] = useState<string | null>(null)
-  const [loadingProof, setLoadingProof] = useState(false)
+  const [proofResult, setProofResult] = useState<{
+    sourceUrl: string
+    signedUrl: string | null
+    error: string | null
+  } | null>(null)
   const [showPreviewModal, setShowPreviewModal] = useState(false)
+  const signedProofUrl = proofResult && proofResult.sourceUrl === payment.proofUrl
+    ? proofResult.signedUrl
+    : null
+  const proofError = proofResult && proofResult.sourceUrl === payment.proofUrl
+    ? proofResult.error
+    : null
+  const loadingProof = Boolean(payment.proofUrl && proofResult?.sourceUrl !== payment.proofUrl)
 
   useEffect(() => {
     let active = true
-    if (payment.proofUrl) {
-      setLoadingProof(true)
-      getProofSignedUrl(payment.proofUrl)
+    const proofUrl = payment.proofUrl
+    if (proofUrl) {
+      getProofSignedUrl(proofUrl)
         .then((url) => {
-          if (active) setSignedProofUrl(url)
+          if (active) setProofResult({ sourceUrl: proofUrl, signedUrl: url, error: null })
         })
-        .finally(() => {
-          if (active) setLoadingProof(false)
+        .catch((reason: unknown) => {
+          if (!active) return
+          const message = reason instanceof Error ? reason.message : 'Tautan bukti tidak dapat dibuat.'
+          setProofResult({ sourceUrl: proofUrl, signedUrl: null, error: message })
         })
     }
 
@@ -985,6 +998,8 @@ function PaymentReviewCard({
             </dialog>
           )}
         </>
+      ) : proofError ? (
+        <Notice>{`Gagal memuat bukti pembayaran: ${proofError}`}</Notice>
       ) : <p className="missing-proof">Bukti pembayaran tidak dilampirkan atau tidak ditemukan.</p>}
       {error && <Notice>{error}</Notice>}
       <div className="review-actions">
@@ -1985,7 +2000,13 @@ function IncomePanel({ onFinanceChange }: { onFinanceChange: () => Promise<void>
   )
 }
 
-function ArrearsPanel({ compact = false }: { compact?: boolean }) {
+function ArrearsPanel({
+  compact = false,
+  onResidentDocumentReviewed,
+}: {
+  compact?: boolean
+  onResidentDocumentReviewed?: () => Promise<void>
+}) {
   const { user } = useAuth()
   const resource = useResource<HouseArrears[]>('/api/ketua/houses/arrears')
   const houseDialog = useRef<HTMLDialogElement>(null)
@@ -1998,13 +2019,47 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
   const [selectedBlock, setSelectedBlock] = useState('ALL')
   const [selectedOccupancy, setSelectedOccupancy] = useState<string>('ALL')
   const [selectedDocFilter, setSelectedDocFilter] = useState<string>('ALL')
+  const [selectedDigitalReviewGroup, setSelectedDigitalReviewGroup] = useState<'PENDING' | 'OTHER'>('PENDING')
   const [verifyingHouse, setVerifyingHouse] = useState<HouseArrears | null>(null)
   const [deletingHouse, setDeletingHouse] = useState<HouseArrears | null>(null)
   const [managingTenantsHouse, setManagingTenantsHouse] = useState<HouseArrears | null>(null)
   const verifyDocsDialog = useRef<HTMLDialogElement>(null)
   const deleteWargaDialog = useRef<HTMLDialogElement>(null)
+  const isSecretaryDocumentReview = user?.role === 'SEKRETARIS' && !compact
+  const {
+    data: pendingDocuments,
+    error: pendingDocumentsError,
+    loading: pendingDocumentsLoading,
+    reload: reloadPendingDocuments,
+  } = useResource<ResidentDocument[]>(
+    isSecretaryDocumentReview ? '/api/sekretaris/resident-documents/pending' : null,
+  )
+  useEffect(() => {
+    if (!isSecretaryDocumentReview) return
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void reloadPendingDocuments()
+      }
+    }
+    const intervalId = window.setInterval(refreshIfVisible, 30_000)
+    window.addEventListener('focus', refreshIfVisible)
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', refreshIfVisible)
+    }
+  }, [isSecretaryDocumentReview, reloadPendingDocuments])
 
   const rows = resource.data ?? []
+  const hasPendingDocumentsData = isSecretaryDocumentReview
+    && !pendingDocumentsError
+    && pendingDocuments !== null
+  const pendingDocumentsByHouse = new Map<number, ResidentDocument[]>()
+  for (const document of pendingDocuments ?? []) {
+    const houseDocuments = pendingDocumentsByHouse.get(document.houseId) ?? []
+    houseDocuments.push(document)
+    pendingDocumentsByHouse.set(document.houseId, houseDocuments)
+  }
 
   // Ambil daftar blok unik dari data rumah
   const availableBlocks = Array.from(new Set(rows.map((r) => r.blockCode).filter(Boolean))).sort()
@@ -2033,7 +2088,26 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
     return true
   })
 
-  const visibleRows = compact ? filteredRows.slice(0, 5) : filteredRows
+  const pendingReviewRows = hasPendingDocumentsData
+    ? filteredRows.filter((row) => pendingDocumentsByHouse.has(row.houseId))
+    : []
+  const otherRows = hasPendingDocumentsData
+    ? filteredRows.filter((row) => !pendingDocumentsByHouse.has(row.houseId))
+    : filteredRows
+  const groupedRows = hasPendingDocumentsData
+    ? selectedDigitalReviewGroup === 'PENDING' ? pendingReviewRows : otherRows
+    : filteredRows
+  const visibleRows = compact ? filteredRows.slice(0, 5) : groupedRows
+  const documentsLoading = isSecretaryDocumentReview
+    && pendingDocumentsLoading
+    && !pendingDocuments
+
+  async function refreshPendingDocuments() {
+    await Promise.all([
+      reloadPendingDocuments(),
+      onResidentDocumentReviewed?.(),
+    ])
+  }
   const permission = user?.menus.find((menu) => menu.key === 'arrears')
   const isManagerRole = user?.role === 'SEKRETARIS' || user?.role === 'KETUA' || user?.role === 'ADMIN'
   const canCreate = !compact && Boolean(permission?.canCreate || isManagerRole)
@@ -2144,7 +2218,7 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
         description="Kelola data hunian, verifikasi berkas administrasi (KTP & KK), dan status tagihan kas."
         action={(
           <div className="arrears-heading-actions">
-            <span className="tiny-count">{filteredRows.length} dari {rows.length} rumah</span>
+            <span className="tiny-count">{visibleRows.length} dari {rows.length} rumah</span>
             {!compact && rows.length > 0 && (
               <span className="tiny-count" style={{ color: '#15803d', background: '#dcfce7', borderColor: '#bbf7d0', fontWeight: 600 }}>
                 ✓ {rows.filter((r) => r.ktpVerified && r.kkVerified).length} Berkas Lengkap
@@ -2181,6 +2255,9 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
         )}
       />
       {resource.error && <Notice>{resource.error}</Notice>}
+      {pendingDocumentsError && (
+        <Notice>{pendingDocumentsError} Daftar rumah ditampilkan tanpa pemisahan status dokumen digital.</Notice>
+      )}
       {actionError && <Notice>{actionError}</Notice>}
       {actionSuccess && <Notice variant="success">{actionSuccess}</Notice>}
 
@@ -2310,12 +2387,39 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
         </div>
       )}
 
-      {resource.loading && !resource.data ? <LoadingState /> : !rows.length ? (
+      {isSecretaryDocumentReview && !pendingDocumentsError && !documentsLoading && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
+          <Button
+            type="button"
+            className="button-small"
+            variant={selectedDigitalReviewGroup === 'PENDING' ? undefined : 'secondary'}
+            onClick={() => setSelectedDigitalReviewGroup('PENDING')}
+            aria-pressed={selectedDigitalReviewGroup === 'PENDING'}
+          >
+            Perlu verifikasi ({pendingReviewRows.length} rumah)
+          </Button>
+          <Button
+            type="button"
+            className="button-small"
+            variant={selectedDigitalReviewGroup === 'OTHER' ? undefined : 'secondary'}
+            onClick={() => setSelectedDigitalReviewGroup('OTHER')}
+            aria-pressed={selectedDigitalReviewGroup === 'OTHER'}
+          >
+            Tidak ada yang menunggu ({otherRows.length} rumah)
+          </Button>
+        </div>
+      )}
+
+      {(resource.loading && !resource.data) || documentsLoading ? <LoadingState /> : !rows.length ? (
         <EmptyState title="Belum ada data rumah" description="Tambahkan rumah untuk mulai mengelola rekap dan tagihannya." />
       ) : !visibleRows.length ? (
         <EmptyState
-          title="Tidak ada rumah yang cocok"
-          description={`Tidak ditemukan rumah dengan kriteria filter/pencarian yang dipilih.`}
+          title={isSecretaryDocumentReview && selectedDigitalReviewGroup === 'PENDING'
+            ? 'Tidak ada dokumen digital yang menunggu verifikasi'
+            : 'Tidak ada rumah yang cocok'}
+          description={isSecretaryDocumentReview && selectedDigitalReviewGroup === 'PENDING'
+            ? 'Rumah yang memiliki dokumen digital tertunda akan muncul di kelompok ini.'
+            : 'Tidak ditemukan rumah dengan kriteria filter/pencarian yang dipilih.'}
         />
       ) : (
         <div className="arrears-list">
@@ -2323,8 +2427,22 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
             <div className={`arrears-row${row.isActive ? '' : ' arrears-row-inactive'}`} key={row.houseId}>
               <span className="house-avatar">{row.houseCode.slice(0, 1)}</span>
               <div className="arrears-house">
-                <strong>{row.houseCode}</strong>
+                <strong>
+                  {row.houseCode}
+                  {hasPendingDocumentsData && pendingDocumentsByHouse.has(row.houseId) && (
+                    <span className="doc-badge doc-badge-pending" style={{ marginLeft: '6px' }}>
+                      {pendingDocumentsByHouse.get(row.houseId)?.length ?? 0} digital menunggu
+                    </span>
+                  )}
+                </strong>
                 <span>{row.headName}</span>
+                {hasPendingDocumentsData && pendingDocumentsByHouse.has(row.houseId) && (
+                  <small style={{ color: '#b45309' }}>
+                    Menunggu: {(pendingDocumentsByHouse.get(row.houseId) ?? []).map((document) => (
+                      `${document.documentType} ${document.residentName} (${document.residentType === 'TENANT' ? 'Penyewa' : 'Pemilik'})`
+                    )).join(', ')}
+                  </small>
+                )}
                 <span className="house-occupancy-label">
                   {row.occupancyStatus === 'RENTED'
                     ? 'Dikontrakan'
@@ -2611,6 +2729,7 @@ function ArrearsPanel({ compact = false }: { compact?: boolean }) {
             key={verifyingHouse.houseId}
             house={verifyingHouse}
             canReviewDigitalDocs={user?.role === 'SEKRETARIS' || user?.role === 'ADMIN'}
+            onResidentDocumentReviewed={refreshPendingDocuments}
             onSaved={async (message) => {
               verifyDocsDialog.current?.close()
               setVerifyingHouse(null)
@@ -3036,11 +3155,13 @@ function HouseRecordForm({
 function VerifyDocsForm({
   house,
   canReviewDigitalDocs,
+  onResidentDocumentReviewed,
   onSaved,
   onCancel,
 }: {
   house: HouseArrears
   canReviewDigitalDocs: boolean
+  onResidentDocumentReviewed?: () => Promise<void>
   onSaved: (message: string) => Promise<void>
   onCancel: () => void
 }) {
@@ -3119,7 +3240,12 @@ function VerifyDocsForm({
         </div>
       </div>
 
-      {canReviewDigitalDocs && <HouseResidentDocuments houseId={house.houseId} />}
+      {canReviewDigitalDocs && (
+        <HouseResidentDocuments
+          houseId={house.houseId}
+          onDocumentReviewed={onResidentDocumentReviewed}
+        />
+      )}
 
       {house.occupancyStatus === 'RENTED' && (
         <div style={{ marginBottom: '14px', padding: '10px 12px', background: '#eff6ff', borderRadius: '8px', border: '1px solid #bfdbfe', fontSize: '12px', color: '#1e3a8a' }}>
@@ -3182,8 +3308,18 @@ function VerifyDocsForm({
   )
 }
 
-function HouseResidentDocuments({ houseId }: { houseId: number }) {
+function HouseResidentDocuments({
+  houseId,
+  onDocumentReviewed,
+}: {
+  houseId: number
+  onDocumentReviewed?: () => Promise<void>
+}) {
   const documentsResource = useResource<ResidentDocument[]>(`/api/sekretaris/houses/${houseId}/documents`)
+  async function refreshDocuments() {
+    await documentsResource.reload()
+    await onDocumentReviewed?.()
+  }
 
   return (
     <section style={{ marginBottom: '16px', padding: '12px', border: '1px solid #dce5df', borderRadius: '10px' }}>
@@ -3197,7 +3333,7 @@ function HouseResidentDocuments({ houseId }: { houseId: number }) {
               <HouseResidentDocumentRow
                 key={document.id}
                 document={document}
-                onReviewed={documentsResource.reload}
+                onReviewed={refreshDocuments}
               />
             ))}
           </div>

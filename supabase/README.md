@@ -163,7 +163,9 @@ Setelah migration RBAC dan migration pengelolaan akun diterapkan, deploy fungsi 
 supabase functions deploy admin-user-management
 ```
 
-Pastikan secret `APP_ORIGINS` mencakup domain Vercel. Fungsi memakai service-role key hanya di sisi Edge Function; jangan pernah menaruh key tersebut pada environment variable FE. ADMIN hanya mendapat menu Manajemen RBAC dan Role Menu, bukan ringkasan atau halaman transaksi kas. ADMIN dapat membuat user dengan password sementara, mengubah profil/role, serta menonaktifkan atau mengaktifkan akun. Pengguna wajib mengganti password sementara saat login pertama. Nonaktifkan, jangan hapus permanen, agar riwayat transaksi tetap utuh.
+Pastikan secret `APP_ORIGINS` mencakup domain Vercel dan `DEFAULT_RESET_PASSWORD` sudah diatur. Fungsi memakai service-role key hanya di sisi Edge Function; jangan pernah menaruh key tersebut pada environment variable FE. ADMIN hanya mendapat menu Manajemen RBAC dan Role Menu, bukan ringkasan atau halaman transaksi kas. ADMIN dapat membuat user dengan password sementara, mengubah profil/role, menonaktifkan atau mengaktifkan akun, serta mereset password akun non-WARGA. Password sementara reset ditampilkan hanya kepada ADMIN; sampaikan melalui saluran pribadi dan minta pengguna segera menggantinya.
+
+Tombol **Hapus** menghapus login Auth dan profil `public.users` secara permanen, tetapi mempertahankan data rumah/warga serta riwayat keuangan. Penghapusan diblokir jika akun tercatat sebagai pengaju/pemeriksa transaksi, pembuat pengeluaran/pos kas, atau pemeriksa dokumen digital; gunakan **Nonaktifkan** untuk akun yang memiliki riwayat. Penghapusan akun WARGA juga menghapus berkas digital milik akun tersebut. ADMIN aktif terakhir dan akun sendiri tidak dapat dihapus. Akun penyewa dikelola terpisah dari daftar ini.
 
 ## Vercel
 

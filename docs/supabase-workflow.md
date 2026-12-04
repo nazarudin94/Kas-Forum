@@ -23,6 +23,7 @@ Status terakhir diverifikasi pada 2026-12-03:
 - Setelah penyelarasan, ditemukan RPC `public.get_warga_profile` yang masih mencoba membaca nomor telepon dari `dev.warga_pii`. Migration `20261203000500_fix_warga_profile_public_pii_schema.sql` memperbaikinya agar menggunakan schema `public`. Migration ini diterapkan ke database lokal; production belum diubah.
 - Audit lanjutan menemukan RPC publik yang masih memeriksa `dev.users` saat menghapus warga. Migration `20261203000600_use_public_only_in_public_rpcs.sql` mengubah pemeriksaan itu menjadi pengecekan dinamis opsional, sehingga aman ketika schema `dev` tidak ada.
 - Sebelum migration korektif, history lokal dan production cocok sampai `20261203000400`. Local kini memiliki migration `20261203000500` dan `20261203000600`; production belum menerima keduanya.
+- GoTrue pernah gagal login dengan `sql: Scan error ... confirmation_token ... converting NULL to string`. Untuk akun yang dibuat langsung melalui Supabase Studio, jalankan `public.normalize_auth_user_tokens('<AUTH_USER_UUID>'::uuid)` sebelum login; Edge Functions pembuatan akun aplikasi sudah menjalankan normalisasi otomatis. `auth.users` dikelola Supabase dan tidak boleh diubah dengan migration yang mengasumsikan ownership tabel.
 
 Sebelum mengandalkan reset lokal atau push migration lain ke production, rekonsiliasi dahulu schema hasil penyelarasan dengan migration history. Jangan membuat migration yang sekadar mengulang DDL yang sudah ada di production tanpa memeriksa dampaknya.
 
