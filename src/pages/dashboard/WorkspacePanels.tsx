@@ -74,6 +74,7 @@ import type {
   HouseResidentDocumentStatus,
   HouseOccupancyStatus,
   Payment,
+  PaymentBillOption,
   RondaDayKey,
   RondaSchedule,
   ResidentDocument,
@@ -84,6 +85,134 @@ import type {
 } from "../../types";
 
 const qrisImage = "/qris.jpeg";
+const jakartaDateFormatter = new Intl.DateTimeFormat("en", {
+  timeZone: "Asia/Jakarta",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+type BillDueState = "overdue" | "due-soon" | "due" | "upcoming";
+const BILL_DUE_SOON_DAYS = 10;
+const BILL_DUE_LABEL: Record<BillDueState, string> = {
+  overdue: "Terlewat",
+  "due-soon": "Segera jatuh tempo",
+  due: "Jatuh tempo",
+  upcoming: "Belum jatuh tempo",
+};
+
+function getJakartaDateKey() {
+  const parts = jakartaDateFormatter.formatToParts(new Date());
+  const getPart = (type: "year" | "month" | "day") =>
+    parts.find((part) => part.type === type)?.value ?? "";
+
+  return `${getPart("year")}-${getPart("month")}-${getPart("day")}`;
+}
+
+function getBillDueState(
+  dueDate: string | null | undefined,
+  periodKey: string,
+): BillDueState {
+  const today = getJakartaDateKey();
+  const dateKey = dueDate?.slice(0, 10);
+  if (dateKey) {
+    const [dueYear, dueMonth, dueDay] = dateKey.split("-").map(Number);
+    const [todayYear, todayMonth, todayDay] = today.split("-").map(Number);
+    const daysUntilDue = Math.round(
+      (Date.UTC(dueYear, dueMonth - 1, dueDay) -
+        Date.UTC(todayYear, todayMonth - 1, todayDay)) /
+        86_400_000,
+    );
+    if (daysUntilDue < 0) return "overdue";
+    if (daysUntilDue === 0) return "due";
+    if (daysUntilDue <= BILL_DUE_SOON_DAYS) return "due-soon";
+    return "upcoming";
+  }
+
+  const currentPeriod = today.slice(0, 7);
+  if (periodKey < currentPeriod) return "overdue";
+  if (periodKey === currentPeriod) return "due";
+  return "upcoming";
+}
+
+function BillDueBadge({
+  dueDate,
+  periodKey,
+}: {
+  dueDate: string | null | undefined;
+  periodKey: string;
+}) {
+  const state = getBillDueState(dueDate, periodKey);
+  const colorState = state === "due-soon" ? "due" : state;
+
+  return (
+    <span className={`bill-due-badge bill-due-${colorState}`}>
+      {BILL_DUE_LABEL[state]}
+    </span>
+  );
+}
+
+interface PaymentOptionGroup {
+  fundId: number;
+  fundName: string;
+  options: PaymentBillOption[];
+}
+
+function groupPaymentOptions(options: PaymentBillOption[]) {
+  const groups = new Map<number, PaymentOptionGroup>();
+  for (const option of options) {
+    let group = groups.get(option.fundId);
+    if (!group) {
+      group = {
+        fundId: option.fundId,
+        fundName: option.fundName,
+        options: [],
+      };
+      groups.set(option.fundId, group);
+    }
+    group.options.push(option);
+  }
+  return [...groups.values()];
+}
+
+function PaymentOptionCheckbox({
+  bill,
+  selected,
+  disabled,
+  onChange,
+}: {
+  bill: PaymentBillOption;
+  selected: boolean;
+  disabled: boolean;
+  onChange: (key: string, checked: boolean) => void;
+}) {
+  return (
+    <label
+      className={`bill-payment-option${selected ? " bill-payment-option-selected" : ""}`}
+    >
+      <input
+        type="checkbox"
+        checked={selected}
+        onChange={(event) => onChange(bill.key, event.target.checked)}
+        disabled={disabled}
+      />
+      <span className="bill-payment-option-main">
+        <strong>{bill.periodKey}</strong>
+        <small>
+          {bill.isFuture
+            ? "Prabayar"
+            : bill.fundType === "EVENT"
+              ? "Kegiatan"
+              : "Iuran rutin"}
+        </small>
+        <BillDueBadge dueDate={bill.dueDate} periodKey={bill.periodKey} />
+      </span>
+      <strong className="bill-payment-option-amount">
+        {formatCurrency(bill.amountDue)}
+      </strong>
+    </label>
+  );
+}
 
 type PanelTab =
   | "overview"
@@ -162,8 +291,12 @@ function WargaBillsPanel({
   showPaymentMethods: boolean;
 }) {
   const billsResource = useResource<Bill[]>("/api/warga/bills");
+  const paymentOptionsResource = useResource<PaymentBillOption[]>(
+    "/api/warga/payment-options",
+  );
   const paymentsResource = useResource<Payment[]>("/api/warga/payments");
-  const [billId, setBillId] = useState("");
+  const [selectedBillKeys, setSelectedBillKeys] = useState<string[]>([]);
+  const [paymentSearch, setPaymentSearch] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -181,9 +314,22 @@ function WargaBillsPanel({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const bills = billsResource.data ?? [];
-  const unpaidBills = bills.filter((bill) => bill.status === "UNPAID");
-  const selectedBill =
-    unpaidBills.find((bill) => String(bill.id) === billId) ?? unpaidBills[0];
+  const paymentOptions = paymentOptionsResource.data ?? [];
+  const paymentOptionGroups = groupPaymentOptions(paymentOptions).filter(
+    (group) =>
+      group.fundName
+        .toLocaleLowerCase("id")
+        .includes(paymentSearch.trim().toLocaleLowerCase("id")),
+  );
+  const selectedBills = paymentOptions.filter((bill) =>
+    selectedBillKeys.includes(bill.key),
+  );
+  const selectedAmount = selectedBills.reduce(
+    (total, bill) => total + Number(bill.amountDue),
+    0,
+  );
+  const selectedAmountIsValid =
+    Number.isSafeInteger(selectedAmount) && selectedAmount > 0;
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -214,16 +360,18 @@ function WargaBillsPanel({
 
   async function submitPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedBill) return;
+    if (selectedBills.length === 0) {
+      setError("Pilih setidaknya satu tagihan yang akan dibayar.");
+      return;
+    }
     if (!selectedFile) {
       setError("Silakan pilih foto / tangkapan layar bukti transfer.");
       return;
     }
 
-    const amountPaid = Number(selectedBill.amountDue);
-    if (!Number.isSafeInteger(amountPaid) || amountPaid <= 0) {
+    if (!selectedAmountIsValid) {
       setError(
-        "Nominal tagihan tidak dapat diproses dengan aman. Hubungi bendahara.",
+        "Total tagihan tidak dapat diproses dengan aman. Hubungi bendahara.",
       );
       return;
     }
@@ -240,19 +388,29 @@ function WargaBillsPanel({
       await api("/api/warga/payments", {
         method: "POST",
         body: jsonBody({
-          billId: selectedBill.id,
-          amountPaid,
+          billIds: selectedBills
+            .filter((bill) => !bill.isFuture && bill.billId !== null)
+            .map((bill) => bill.billId),
+          futureBills: selectedBills
+            .filter((bill) => bill.isFuture)
+            .map((bill) => ({
+              fundId: bill.fundId,
+              periodKey: bill.periodKey,
+              amountDue: String(bill.amountDue),
+            })),
           proofUrl: storagePath,
           ...(notes.trim() ? { notes: notes.trim() } : {}),
         }),
       });
       setSuccess(
-        "Pengajuan terkirim. Foto bukti transfer berhasil diunggah dan menunggu verifikasi bendahara.",
+        `${selectedBills.length} pengajuan dengan total ${formatCurrency(selectedAmount)} terkirim. Bukti transfer menunggu verifikasi bendahara untuk setiap tagihan.`,
       );
+      setSelectedBillKeys([]);
       clearSelectedFile();
       setNotes("");
       await Promise.all([
         billsResource.reload(),
+        paymentOptionsResource.reload(),
         paymentsResource.reload(),
         onFinanceChange(),
       ]);
@@ -289,15 +447,56 @@ function WargaBillsPanel({
     }
   }
 
+  function handleBillSelectionChange(key: string, checked: boolean) {
+    setSelectedBillKeys((current) =>
+      checked
+        ? current.includes(key)
+          ? current
+          : [...current, key]
+        : current.filter((selectedKey) => selectedKey !== key),
+    );
+  }
+
+  function renderPaymentCategory(
+    title: string,
+    options: PaymentBillOption[],
+  ) {
+    if (options.length === 0) return null;
+    return (
+      <section className="bill-payment-category" key={title}>
+        <h4>
+          {title} <span>{options.length}</span>
+        </h4>
+        <div className="bill-payment-category-options">
+          {options.map((bill) => (
+            <PaymentOptionCheckbox
+              key={bill.key}
+              bill={bill}
+              selected={selectedBillKeys.includes(bill.key)}
+              disabled={submitting}
+              onChange={handleBillSelectionChange}
+            />
+          ))}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <div className="workspace-stack">
       <Card>
         <SectionTitle
           title="Tagihan rumah"
-          description="Tagihan yang tampil hanya milik akun Anda."
+          description="Tagihan rumah Anda, termasuk iuran bulanan yang masih tertunggak."
           action={<span className="tiny-count">{bills.length} tagihan</span>}
         />
         {billsResource.error && <Notice>{billsResource.error}</Notice>}
+        {paymentOptionsResource.error && (
+          <Notice>{paymentOptionsResource.error}</Notice>
+        )}
+        {paymentOptionsResource.loading && !paymentOptionsResource.data && (
+          <LoadingState label="Memuat pilihan pembayaran..." />
+        )}
         {billsResource.loading && !billsResource.data ? (
           <LoadingState />
         ) : bills.length === 0 ? (
@@ -328,7 +527,14 @@ function WargaBillsPanel({
                 </div>
                 <div className="bill-amount">
                   <strong>{formatCurrency(bill.amountDue)}</strong>
-                  <StatusBadge status={bill.status} />
+                  {bill.status === "UNPAID" ? (
+                    <BillDueBadge
+                      dueDate={bill.dueDate}
+                      periodKey={bill.periodKey}
+                    />
+                  ) : (
+                    <StatusBadge status={bill.status} />
+                  )}
                 </div>
               </article>
             ))}
@@ -340,7 +546,7 @@ function WargaBillsPanel({
         <Card>
           <SectionTitle
             title="Metode pembayaran"
-            description="Pilih salah satu cara berikut untuk melunasi tagihan bulan berjalan."
+            description="Pilih salah satu cara berikut untuk melunasi tagihan."
           />
           <div className="payment-method-grid">
             <article className="payment-method-item">
@@ -360,9 +566,10 @@ function WargaBillsPanel({
               <div>
                 <strong>Via QRIS</strong>
                 <p>
-                  Pindai QRIS dan bayar sesuai nominal tagihan. Setelah itu,
-                  pilih tagihan di bagian Ajukan pembayaran dan unggah bukti
-                  transaksi. Tagihan lunas setelah disetujui Bendahara.
+                  Pindai QRIS dan bayar sesuai nominal tagihan. Anda dapat
+                  membayar beberapa bulan sekaligus dengan satu transfer;
+                  pilih semua tagihan yang dibayar, lalu unggah bukti transfer
+                  untuk totalnya. Setiap tagihan diverifikasi oleh Bendahara.
                 </p>
               </div>
             </article>
@@ -400,37 +607,133 @@ function WargaBillsPanel({
         </div>
       </Card>
 
-      {unpaidBills.length > 0 && (
+      {paymentOptions.length > 0 && (
         <Card className="payment-form-card">
           <SectionTitle
             title="Ajukan pembayaran"
-            description="Kirim pengajuan setelah Anda melakukan transfer."
+            description="Cari dan buka POS untuk memilih periode tagihan. Prabayar tersedia di bagian tersendiri."
           />
           {error && <Notice>{error}</Notice>}
           {success && <Notice variant="success">{success}</Notice>}
           <form className="form-grid" onSubmit={submitPayment}>
-            <label className="field">
-              <span>Pilih tagihan</span>
-              <select
-                value={selectedBill ? String(selectedBill.id) : ""}
-                onChange={(event) => setBillId(event.target.value)}
-                required
-              >
-                {unpaidBills.map((bill) => (
-                  <option value={bill.id} key={bill.id}>
-                    {bill.fundName} · {bill.periodKey}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>Nominal tagihan</span>
+            <div className="field field-wide">
+              <span>Cari dan pilih tagihan yang dibayar</span>
+              <label className="bill-payment-search">
+                <Search size={16} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={paymentSearch}
+                  onChange={(event) => setPaymentSearch(event.target.value)}
+                  placeholder="Cari nama POS..."
+                  aria-label="Cari pos keuangan"
+                />
+              </label>
+              <div className="bill-payment-selection">
+                {paymentOptionGroups.length === 0 ? (
+                  <p className="bill-payment-empty">
+                    {paymentSearch.trim()
+                      ? "POS tidak ditemukan. Coba kata kunci lain."
+                      : "Tidak ada tagihan yang dapat dipilih."}
+                  </p>
+                ) : (
+                  paymentOptionGroups.map((group) => {
+                    const overdue = group.options.filter(
+                      (bill) =>
+                        !bill.isFuture &&
+                        getBillDueState(bill.dueDate, bill.periodKey) ===
+                          "overdue",
+                    );
+                    const dueSoon = group.options.filter((bill) => {
+                      if (bill.isFuture) return false;
+                      const state = getBillDueState(
+                        bill.dueDate,
+                        bill.periodKey,
+                      );
+                      return state === "due" || state === "due-soon";
+                    });
+                    const upcoming = group.options.filter(
+                      (bill) =>
+                        !bill.isFuture &&
+                        getBillDueState(bill.dueDate, bill.periodKey) ===
+                          "upcoming",
+                    );
+                    const future = group.options.filter((bill) => bill.isFuture);
+                    const selectedCount = group.options.filter((bill) =>
+                      selectedBillKeys.includes(bill.key),
+                    ).length;
+
+                    return (
+                      <details
+                        className="bill-payment-fund-group"
+                        key={group.fundId}
+                      >
+                        <summary>
+                          <span className="bill-payment-fund-name">
+                            <strong>{group.fundName}</strong>
+                            <small>
+                              {group.options.length} periode tersedia
+                            </small>
+                          </span>
+                          {selectedCount > 0 && (
+                            <span className="bill-payment-group-selected">
+                              {selectedCount} dipilih
+                            </span>
+                          )}
+                        </summary>
+                        <div className="bill-payment-fund-options">
+                          {renderPaymentCategory("Terlewat", overdue)}
+                          {renderPaymentCategory(
+                            "Jatuh tempo / segera",
+                            dueSoon,
+                          )}
+                          {renderPaymentCategory(
+                            "Belum jatuh tempo",
+                            upcoming,
+                          )}
+                          {future.length > 0 && (
+                            <details className="bill-payment-prepayment">
+                              <summary>
+                                Prabayar · {future.length} bulan
+                              </summary>
+                              <div className="bill-payment-category-options">
+                                {future.map((bill) => (
+                                  <PaymentOptionCheckbox
+                                    key={bill.key}
+                                    bill={bill}
+                                    selected={selectedBillKeys.includes(
+                                      bill.key,
+                                    )}
+                                    disabled={submitting}
+                                    onChange={handleBillSelectionChange}
+                                  />
+                                ))}
+                              </div>
+                            </details>
+                          )}
+                        </div>
+                      </details>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+            <label className="field field-wide">
+              <span>Total pembayaran ({selectedBills.length} tagihan)</span>
               <input
-                value={
-                  selectedBill ? formatCurrency(selectedBill.amountDue) : ""
-                }
+                value={selectedAmountIsValid ? formatCurrency(selectedAmount) : "—"}
                 readOnly
               />
+              <small>
+                Jika membayar beberapa bulan sekaligus, transfer sesuai total
+                ini dan unggah satu bukti untuk seluruh tagihan terpilih.
+              </small>
+              <span className="bill-payment-selected-summary" aria-live="polite">
+                {selectedBills.length === 0
+                  ? "Belum ada tagihan yang dipilih."
+                  : selectedBills
+                      .map((bill) => `${bill.fundName} · ${bill.periodKey}`)
+                      .join(", ")}
+              </span>
             </label>
             <div className="field field-wide">
               <span>Foto / Tangkapan layar bukti transfer</span>
@@ -513,7 +816,10 @@ function WargaBillsPanel({
               />
             </label>
             <div className="field-wide form-actions">
-              <Button type="submit" disabled={submitting || !selectedBill}>
+              <Button
+                type="submit"
+                disabled={submitting || selectedBills.length === 0 || !selectedAmountIsValid}
+              >
                 {submitting
                   ? (uploadProgress ?? "Mengirim...")
                   : "Kirim pengajuan"}
@@ -558,6 +864,7 @@ function WargaBillsPanel({
                 <div className="activity-main">
                   <strong>{payment.fundName}</strong>
                   <span>
+                    {payment.periodKey ? `Periode ${payment.periodKey} · ` : ""}
                     {payment.createdAt
                       ? formatDate(payment.createdAt)
                       : "Pembayaran"}
@@ -579,7 +886,7 @@ function WargaBillsPanel({
                       onClick={() => {
                         const periodKey = bills.find(
                           (bill) => bill.id === payment.billId,
-                        )?.periodKey;
+                        )?.periodKey ?? payment.periodKey;
                         printPaymentReceipt(payment, periodKey);
                       }}
                     >

@@ -75,6 +75,18 @@ export interface Bill {
   createdAt: string
 }
 
+export interface PaymentBillOption {
+  key: string
+  billId: number | null
+  fundId: number
+  fundName: string
+  fundType: 'RECURRING' | 'EVENT'
+  periodKey: string
+  amountDue: MoneyValue
+  dueDate?: string | null
+  isFuture: boolean
+}
+
 export interface Payment {
   id: number
   billId: number | null

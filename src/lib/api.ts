@@ -1,4 +1,5 @@
 import { getSupabase } from './supabase'
+import type { PaymentBillOption } from '../types'
 
 type Row = Record<string, any>
 
@@ -59,6 +60,24 @@ function currentJakartaPeriod(): string {
   const month = parts.find((part) => part.type === 'month')?.value
 
   if (!year || !month) throw new Error('Periode bulan berjalan tidak dapat ditentukan.')
+  return `${year}-${month}`
+}
+
+function offsetPeriod(period: string, offset: number): string {
+  const [year, month] = period.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1 + offset, 1))
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`
+}
+
+function jakartaPeriodForDate(value: string): string {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(new Date(value))
+  const year = parts.find((part) => part.type === 'year')?.value
+  const month = parts.find((part) => part.type === 'month')?.value
+  if (!year || !month) throw new Error('Periode tagihan tidak dapat ditentukan.')
   return `${year}-${month}`
 }
 
@@ -330,12 +349,132 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       .from('bills')
       .select('id, fund_id, period_key, amount_due, status, due_date, paid_at, created_at, finance_funds!inner(name, type, status)')
       .eq('finance_funds.status', 'ACTIVE')
-      .eq('period_key', currentPeriod)
+      .lte('period_key', currentPeriod)
+      .order('period_key', { ascending: false })
       .order('due_date', { ascending: false, nullsFirst: false })
       .order('created_at', { ascending: false })
 
     if (error) throw toError(error)
-    return (rows ?? []).map((row) => mapBill(row as Row)) as T
+    return (rows ?? [])
+      .map((row) => mapBill(row as Row))
+      .filter((bill) => bill.fundType === 'RECURRING' || bill.periodKey === currentPeriod) as T
+  }
+
+  if (path === '/api/warga/payment-options' && method === 'GET') {
+    unwrap(await supabase.rpc('sync_resident_bills'))
+    const currentPeriod = currentJakartaPeriod()
+    const maxFuturePeriod = offsetPeriod(currentPeriod, 12)
+    const houseId = unwrap(await supabase.rpc('current_warga_house_id'))
+    if (houseId === null || houseId === undefined) {
+      throw new Error('Akun warga belum terhubung ke rumah.')
+    }
+
+    const [billRows, fundRows] = await Promise.all([
+      supabase
+        .from('bills')
+        .select('id, fund_id, period_key, amount_due, status, due_date, paid_at, created_at, finance_funds!inner(name, type, status)')
+        .eq('house_id', Number(houseId))
+        .eq('finance_funds.status', 'ACTIVE')
+        .lte('period_key', maxFuturePeriod)
+        .order('period_key', { ascending: false }),
+      supabase
+        .from('finance_funds')
+        .select('id, name, amount_per_house, start_date, end_date, created_at')
+        .eq('status', 'ACTIVE')
+        .eq('type', 'RECURRING')
+        .gt('amount_per_house', 0),
+    ])
+    const bills = unwrapRows(billRows)
+    const funds = unwrapRows(fundRows)
+    const options: PaymentBillOption[] = []
+    const existingFutureBills = new Set<string>()
+
+    for (const row of bills) {
+      const bill = mapBill(row as Row)
+      const key = `${bill.fundId}:${bill.periodKey}`
+      if (bill.periodKey > currentPeriod) {
+        if (bill.fundType === 'RECURRING') existingFutureBills.add(key)
+        if (
+          bill.fundType === 'RECURRING' &&
+          bill.status === 'UNPAID' &&
+          bill.periodKey <= maxFuturePeriod
+        ) {
+          options.push({
+            key: `future:${key}`,
+            billId: null,
+            fundId: bill.fundId,
+            fundName: bill.fundName,
+            fundType: bill.fundType,
+            periodKey: bill.periodKey,
+            amountDue: bill.amountDue,
+            dueDate: bill.dueDate,
+            isFuture: true,
+          })
+        }
+        continue
+      }
+
+      if (
+        bill.status === 'UNPAID' &&
+        (bill.fundType === 'RECURRING' || bill.periodKey === currentPeriod)
+      ) {
+        options.push({
+          key: `bill:${bill.id}`,
+          billId: bill.id,
+          fundId: bill.fundId,
+          fundName: bill.fundName,
+          fundType: bill.fundType,
+          periodKey: bill.periodKey,
+          amountDue: bill.amountDue,
+          dueDate: bill.dueDate,
+          isFuture: false,
+        })
+      }
+    }
+
+    for (const row of funds) {
+      const fund = row as Row
+      const fundId = Number(fund.id)
+      const startPeriod =
+        typeof fund.start_date === 'string'
+          ? fund.start_date.slice(0, 7)
+          : jakartaPeriodForDate(String(fund.created_at))
+      const endPeriod =
+        typeof fund.end_date === 'string' ? fund.end_date.slice(0, 7) : null
+
+      for (let offset = 1; offset <= 12; offset += 1) {
+        const periodKey = offsetPeriod(currentPeriod, offset)
+        const key = `${fundId}:${periodKey}`
+        if (
+          periodKey < startPeriod ||
+          periodKey > maxFuturePeriod ||
+          (endPeriod !== null && periodKey > endPeriod) ||
+          existingFutureBills.has(key)
+        ) {
+          continue
+        }
+
+        options.push({
+          key: `future:${key}`,
+          billId: null,
+          fundId,
+          fundName: String(fund.name),
+          fundType: 'RECURRING',
+          periodKey,
+          amountDue: fund.amount_per_house,
+          isFuture: true,
+        })
+      }
+    }
+
+    return options
+      .filter((option) => !option.isFuture)
+      .sort((left, right) => right.periodKey.localeCompare(left.periodKey))
+      .concat(
+        options
+          .filter((option) => option.isFuture)
+          .sort((left, right) => left.periodKey.localeCompare(right.periodKey)),
+      ) as T
   }
 
   if (path === '/api/warga/profile' && method === 'GET') {
@@ -376,15 +515,19 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (path === '/api/warga/payments' && method === 'GET') {
     const rows = unwrapRows(await supabase
       .from('payments')
-      .select('id, bill_id, house_id, fund_id, amount_paid, payment_method, status, reject_reason, created_at, verified_at, finance_funds(name)')
+      .select('id, bill_id, house_id, fund_id, amount_paid, payment_method, status, reject_reason, created_at, verified_at, finance_funds(name), bills(period_key)')
       .order('created_at', { ascending: false }))
     return rows.map((row) => mapPayment(row as Row)) as T
   }
 
   if (path === '/api/warga/payments' && method === 'POST') {
-    unwrap(await supabase.rpc('submit_resident_payment', {
-      requested_bill_id: Number(body.billId),
-      requested_amount: Number(body.amountPaid),
+    unwrap(await supabase.rpc('submit_resident_payment_batch', {
+      requested_bill_ids: Array.isArray(body.billIds)
+        ? body.billIds.map((billId) => Number(billId))
+        : [],
+      requested_future_bills: Array.isArray(body.futureBills)
+        ? body.futureBills
+        : [],
       requested_proof_url: String(body.proofUrl ?? ''),
       requested_notes: String(body.notes ?? ''),
     }))

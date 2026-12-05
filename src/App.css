@@ -2211,6 +2211,32 @@
   background: #fff0ed;
 }
 
+.bill-due-badge {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  padding: 3px 7px;
+  border-radius: 99px;
+  white-space: nowrap;
+  font-size: 9px;
+  font-weight: 750;
+}
+
+.bill-due-overdue {
+  color: #ac4a3e;
+  background: #fff0ed;
+}
+
+.bill-due-due {
+  color: #9b711e;
+  background: #fff4d8;
+}
+
+.bill-due-upcoming {
+  color: #326384;
+  background: #eaf4fa;
+}
+
 .bill-list,
 .activity-list,
 .expense-list,
@@ -2519,6 +2545,238 @@
 
 .payment-form-card {
   border-color: #deeadb;
+}
+
+.bill-payment-search {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid #dce6de;
+  border-radius: 9px;
+  background: #fff;
+  color: #74867a;
+}
+
+.bill-payment-search:focus-within {
+  border-color: #8db49a;
+  box-shadow: 0 0 0 2px rgb(75 127 89 / 10%);
+}
+
+.bill-payment-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #293d31;
+  font-size: 12px;
+}
+
+.bill-payment-selection {
+  display: grid;
+  max-height: 360px;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid #e1e9e3;
+  border-radius: 12px;
+  background: #fbfdfb;
+}
+
+.bill-payment-fund-group {
+  min-width: 0;
+  border: 1px solid #e3ebe4;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.bill-payment-fund-group > summary {
+  display: flex;
+  min-height: 54px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  color: #314a39;
+  cursor: pointer;
+  list-style: none;
+}
+
+.bill-payment-fund-group > summary::-webkit-details-marker,
+.bill-payment-prepayment > summary::-webkit-details-marker {
+  display: none;
+}
+
+.bill-payment-fund-group > summary::before,
+.bill-payment-prepayment > summary::before {
+  flex: 0 0 auto;
+  color: #7d9183;
+  content: "›";
+  font-size: 19px;
+  line-height: 1;
+  transition: transform 120ms ease;
+}
+
+.bill-payment-fund-group[open] > summary::before,
+.bill-payment-prepayment[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.bill-payment-fund-name {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
+}
+
+.bill-payment-fund-name strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bill-payment-fund-name small {
+  color: #7c8b80;
+  font-size: 10px;
+}
+
+.bill-payment-group-selected {
+  flex: 0 0 auto;
+  color: #286344;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.bill-payment-fund-options {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border-top: 1px solid #edf1ed;
+}
+
+.bill-payment-category {
+  display: grid;
+  gap: 6px;
+}
+
+.bill-payment-category h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #65756a;
+  font-size: 10px;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+
+.bill-payment-category h4 span {
+  display: inline-flex;
+  min-width: 17px;
+  height: 17px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 99px;
+  background: #edf2ee;
+  color: #526457;
+  font-size: 9px;
+}
+
+.bill-payment-category-options {
+  display: grid;
+  gap: 6px;
+}
+
+.bill-payment-prepayment {
+  border-top: 1px solid #edf1ed;
+}
+
+.bill-payment-prepayment > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 0;
+  color: #326384;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  list-style: none;
+}
+
+.bill-payment-empty {
+  margin: 0;
+  padding: 12px;
+  color: #718076;
+  font-size: 12px;
+  text-align: center;
+}
+
+.bill-payment-option {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 1px solid #e8eee8;
+  border-radius: 9px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.bill-payment-option-selected {
+  border-color: #a8c9a8;
+  background: #f3f8f1;
+}
+
+.bill-payment-option input {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  accent-color: #226348;
+}
+
+.bill-payment-option-main {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
+}
+
+.bill-payment-option-main strong {
+  overflow: hidden;
+  color: #293d31;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bill-payment-option-main small {
+  color: #77857b;
+  font-size: 10px;
+}
+
+.bill-payment-option-main .bill-due-badge {
+  font-size: 9px;
+}
+
+.bill-payment-option-amount {
+  flex: 0 0 auto;
+  color: #275b3c;
+  font-size: 11px;
+}
+
+.bill-payment-selected-summary {
+  display: block;
+  max-height: 72px;
+  overflow-y: auto;
+  color: #637469;
+  font-size: 10px;
+  line-height: 1.5;
 }
 
 .form-grid {
