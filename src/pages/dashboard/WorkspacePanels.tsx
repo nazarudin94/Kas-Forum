@@ -3205,6 +3205,9 @@ function ArrearsPanel({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedBlock, setSelectedBlock] = useState("ALL");
   const [selectedOccupancy, setSelectedOccupancy] = useState<string>("ALL");
+  const [selectedAccountFilter, setSelectedAccountFilter] = useState<
+    "ALL" | "ACTIVE" | "INACTIVE"
+  >("ALL");
   const [selectedDocFilter, setSelectedDocFilter] = useState<string>("ALL");
   const [selectedDigitalReviewGroup, setSelectedDigitalReviewGroup] = useState<
     "PENDING" | "OTHER"
@@ -3260,6 +3263,7 @@ function ArrearsPanel({
   const availableBlocks = Array.from(
     new Set(rows.map((r) => r.blockCode).filter(Boolean)),
   ).sort();
+  const activeAccountCount = rows.filter((row) => row.hasAccount).length;
 
   // Filter data berdasarkan blok, status hunian, kelengkapan berkas, dan kata kunci pencarian
   const filteredRows = rows.filter((row) => {
@@ -3270,6 +3274,12 @@ function ArrearsPanel({
       selectedOccupancy !== "ALL" &&
       row.occupancyStatus !== selectedOccupancy
     ) {
+      return false;
+    }
+    if (selectedAccountFilter === "ACTIVE" && !row.hasAccount) {
+      return false;
+    }
+    if (selectedAccountFilter === "INACTIVE" && row.hasAccount) {
       return false;
     }
     if (selectedDocFilter !== "ALL") {
@@ -3637,6 +3647,39 @@ function ArrearsPanel({
               <option value="OWNER_OCCUPIED">Dihuni Pemilik</option>
               <option value="RENTED">Dikontrakan</option>
               <option value="VACANT">Belum Dihuni</option>
+            </select>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <span
+              style={{ fontSize: "11px", color: "#687e72", fontWeight: 600 }}
+            >
+              Status Akun:
+            </span>
+            <select
+              value={selectedAccountFilter}
+              onChange={(event) =>
+                setSelectedAccountFilter(
+                  event.target.value as "ALL" | "ACTIVE" | "INACTIVE",
+                )
+              }
+              style={{
+                height: "34px",
+                fontSize: "12px",
+                borderRadius: "8px",
+                border: "1px solid #ccd8d1",
+                background: "#ffffff",
+                padding: "0 8px",
+                cursor: "pointer",
+              }}
+            >
+              <option value="ALL">Semua akun ({rows.length})</option>
+              <option value="ACTIVE">
+                Sudah aktivasi ({activeAccountCount})
+              </option>
+              <option value="INACTIVE">
+                Belum aktivasi ({rows.length - activeAccountCount})
+              </option>
             </select>
           </div>
 
