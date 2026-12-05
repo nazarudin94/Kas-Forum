@@ -886,7 +886,7 @@ function WargaBillsPanel({
                       onClick={() => {
                         const periodKey = bills.find(
                           (bill) => bill.id === payment.billId,
-                        )?.periodKey ?? payment.periodKey;
+                        )?.periodKey ?? payment.periodKey ?? undefined;
                         printPaymentReceipt(payment, periodKey);
                       }}
                     >
