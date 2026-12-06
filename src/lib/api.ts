@@ -724,23 +724,24 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       supabase.from('warga').select('id, house_id, ktp_verified, kk_verified'),
     ])
     const rows = unwrapRows(arrearsRes)
-    const wargaMap = new Map<number, { ktpVerified: boolean; kkVerified: boolean }>()
+    const wargaById = new Map<number, { ktpVerified: boolean; kkVerified: boolean }>()
+    const wargaByHouseId = new Map<number, { ktpVerified: boolean; kkVerified: boolean }>()
     if (wargaRes.data) {
       for (const w of wargaRes.data) {
         const item = {
           ktpVerified: Boolean((w as Row).ktp_verified),
           kkVerified: Boolean((w as Row).kk_verified),
         }
-        wargaMap.set(Number(w.id), item)
+        wargaById.set(Number(w.id), item)
         if ((w as Row).house_id) {
-          wargaMap.set(Number((w as Row).house_id), item)
+          wargaByHouseId.set(Number((w as Row).house_id), item)
         }
       }
     }
 
     return rows.map((row) => {
-      const wById = row.warga_id ? wargaMap.get(Number(row.warga_id)) : null
-      const wByHouse = row.house_id ? wargaMap.get(Number(row.house_id)) : null
+      const wById = row.warga_id ? wargaById.get(Number(row.warga_id)) : null
+      const wByHouse = row.house_id ? wargaByHouseId.get(Number(row.house_id)) : null
       const ktpVerified = wById?.ktpVerified ?? wByHouse?.ktpVerified ?? Boolean(row.ktp_verified)
       const kkVerified = wById?.kkVerified ?? wByHouse?.kkVerified ?? Boolean(row.kk_verified)
 
