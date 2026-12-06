@@ -338,6 +338,12 @@ export function DashboardPage() {
     canViewReview ? '/api/bendahara/payments/pending' : null,
   )
   const {
+    data: awaitingTreasuryPayments,
+    reload: reloadAwaitingTreasuryPayments,
+  } = useResource<Payment[]>(
+    role === 'BENDAHARA' ? '/api/bendahara/payments/awaiting-treasury' : null,
+  )
+  const {
     data: residentBills,
     reload: reloadResidentBills,
   } = useResource<Bill[]>(
@@ -367,25 +373,53 @@ export function DashboardPage() {
       window.removeEventListener('focus', refreshIfVisible)
     }
   }, [canViewArrears, reloadPendingDigitalDocuments, role])
+  useEffect(() => {
+    if (role !== 'BENDAHARA') return
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void reloadAwaitingTreasuryPayments()
+      }
+    }
+    const intervalId = window.setInterval(refreshIfVisible, 30_000)
+    window.addEventListener('focus', refreshIfVisible)
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', refreshIfVisible)
+    }
+  }, [reloadAwaitingTreasuryPayments, role])
   const pendingReviewCount = pendingReviews?.length ?? 0
+  const awaitingTreasuryCount = awaitingTreasuryPayments?.length ?? 0
   const unpaidBillCount = residentBills?.filter((bill) => bill.status === 'UNPAID').length ?? 0
 
   function badgeCountForTab(tab: DashboardTab): number {
     if (tab === 'review') return pendingReviewCount
     if (tab === 'bills') return unpaidBillCount
+    if (tab === 'income' && role === 'BENDAHARA') return awaitingTreasuryCount
     if (tab === 'arrears' && role === 'SEKRETARIS') return pendingDigitalDocumentCount ?? 0
     return 0
   }
 
   const refreshFinance = useCallback(async () => {
-    await Promise.all([reloadSummary(), reloadPendingReviews(), reloadResidentBills()])
-  }, [reloadSummary, reloadPendingReviews, reloadResidentBills])
+    await Promise.all([
+      reloadSummary(),
+      reloadPendingReviews(),
+      reloadResidentBills(),
+      reloadAwaitingTreasuryPayments(),
+    ])
+  }, [
+    reloadAwaitingTreasuryPayments,
+    reloadPendingReviews,
+    reloadResidentBills,
+    reloadSummary,
+  ])
 
   function handleTabChange(tab: DashboardTab) {
     setActiveTab(tab)
     if (canViewReview) void reloadPendingReviews()
     if (canViewBills) void reloadResidentBills()
     if (role === 'SEKRETARIS' && canViewArrears) void reloadPendingDigitalDocuments()
+    if (role === 'BENDAHARA' && tab === 'income') void reloadAwaitingTreasuryPayments()
   }
 
   async function handleLogout() {

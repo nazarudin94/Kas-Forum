@@ -2660,15 +2660,17 @@ function IncomePanel({
       )}
       {isMainTreasurer && (
         <Card>
-          <SectionTitle
-            title="Menunggu diterima Bendahara utama"
-            description={`Total belum diserahterimakan: ${formatCurrency(awaitingTreasuryTotal)}. Verifikasi pembayaran belum otomatis menambah kas resmi.`}
-            action={
-              <span className="tiny-count">
-                {awaitingTreasuryPayments.length} transaksi
-              </span>
-            }
-          />
+          <div className="treasury-awaiting-header">
+            <SectionTitle
+              title="Menunggu diterima Bendahara utama"
+              description={`Total belum diserahterimakan: ${formatCurrency(awaitingTreasuryTotal)}. Verifikasi pembayaran belum otomatis menambah kas resmi.`}
+              action={
+                <span className="tiny-count">
+                  {awaitingTreasuryPayments.length} transaksi
+                </span>
+              }
+            />
+          </div>
           {awaitingTreasuryResource.error && (
             <Notice>{awaitingTreasuryResource.error}</Notice>
           )}
@@ -2700,7 +2702,7 @@ function IncomePanel({
                   <div className="activity-amount">
                     <strong>{formatCurrency(payment.amountPaid)}</strong>
                     <Button
-                      className="button-small"
+                      className="button-small treasury-receipt-button"
                       type="button"
                       variant="secondary"
                       disabled={receivingPaymentId !== null}

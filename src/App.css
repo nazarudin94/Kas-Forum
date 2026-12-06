@@ -1693,6 +1693,38 @@
   line-height: 1.5;
 }
 
+.treasury-awaiting-header {
+  margin-bottom: 17px;
+  padding: 12px 14px;
+  border: 1px solid #c83e32;
+  border-radius: 12px;
+  background: #d94b3d;
+}
+
+.treasury-awaiting-header .section-title {
+  margin-bottom: 0;
+}
+
+.treasury-awaiting-header .section-title h2,
+.treasury-awaiting-header .section-title p {
+  color: #fff;
+}
+
+.treasury-awaiting-header .tiny-count {
+  color: #a52e25;
+  background: #fff;
+}
+
+.treasury-receipt-button {
+  border-color: #c83e32;
+  color: #fff;
+  background: #d94b3d;
+}
+
+.treasury-receipt-button:hover:not(:disabled) {
+  background: #bd382d;
+}
+
 .tiny-count {
   padding: 5px 8px;
   border-radius: 99px;
