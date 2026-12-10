@@ -170,7 +170,18 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const body = bodyOf(options)
 
   if (path === '/api/public/summary' && method === 'GET') {
-    return unwrap(await supabase.rpc('get_public_finance_summary')) as T
+    const summary = unwrap(await supabase.rpc('get_public_finance_summary'))
+    if (
+      typeof summary !== 'object'
+      || summary === null
+      || !('totalCash' in summary)
+      || !('totalTransfer' in summary)
+    ) {
+      throw new Error(
+        'Ringkasan Supabase belum memuat total cash dan transfer. Terapkan migrasi 20261207000100_add_payment_method_totals_to_summary.sql.',
+      )
+    }
+    return summary as T
   }
 
   if (path === '/api/pengurus/members' && method === 'GET') {
@@ -556,7 +567,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (path === '/api/bendahara/payments/approved-monthly' && method === 'GET') {
     const rows = unwrapRows(await supabase
       .from('payments')
-      .select('id, bill_id, house_id, fund_id, amount_paid, payment_method, status, created_at, verified_at, treasury_received_at, finance_funds!inner(name, type), houses!inner(house_code, block_code), bills!inner(period_key), users!payments_verified_by_fkey(full_name)')
+      .select('id, bill_id, house_id, fund_id, amount_paid, payment_method, proof_url, status, created_at, verified_at, treasury_received_at, finance_funds!inner(name, type), houses!inner(house_code, block_code), bills!inner(period_key), users!payments_verified_by_fkey(full_name)')
       .eq('status', 'APPROVED')
       .eq('finance_funds.type', 'RECURRING')
       .not('bill_id', 'is', null)

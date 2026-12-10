@@ -58,6 +58,8 @@ export interface FundSummary {
 export interface FinanceSummary {
   funds: FundSummary[]
   totalIncome: MoneyValue
+  totalCash: MoneyValue
+  totalTransfer: MoneyValue
   totalExpense: MoneyValue
   currentBalance: MoneyValue
 }

@@ -11,6 +11,7 @@ import {
   FileCheck2,
   HandCoins,
   LayoutDashboard,
+  Landmark,
   KeyRound,
   Leaf,
   LogOut,
@@ -18,6 +19,7 @@ import {
   ReceiptText,
   ShieldCheck,
   UserRound,
+  Wallet,
   UsersRound,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -152,18 +154,27 @@ function initialDashboardTab(user: User | null): DashboardTab {
   return 'overview'
 }
 
-function SummaryCards({ summary }: { summary: FinanceSummary }) {
+function SummaryCards({ summary, role }: { summary: FinanceSummary; role: UserRole }) {
   const cards = [
-    { label: 'Saldo kas saat ini', value: summary.currentBalance, description: 'Pemasukan diterima − pengeluaran disetujui', tone: 'stat-dark', icon: Banknote },
-    { label: 'Total pemasukan', value: summary.totalIncome, description: 'Uang yang sudah diterima Bendahara utama', tone: 'stat-green', icon: ArrowUpRight },
-    { label: 'Total pengeluaran', value: summary.totalExpense, description: 'Transaksi berstatus disetujui', tone: 'stat-light', icon: ReceiptText },
+    { label: 'Saldo kas saat ini', value: summary.currentBalance, description: 'Pemasukan diterima dikurangi pengeluaran disetujui', tone: 'stat-dark stat-balance', icon: Banknote },
+    { label: 'Total pemasukan', value: summary.totalIncome, description: 'Uang yang sudah diterima bendahara', tone: 'stat-green stat-income', icon: ArrowUpRight },
+    { label: 'Total pengeluaran', value: summary.totalExpense, description: 'Transaksi berstatus disetujui', tone: 'stat-light stat-expense', icon: ReceiptText },
+    ...(role === 'BENDAHARA'
+      ? [
+          { label: 'Total cash', value: summary.totalCash, description: 'Tunai yang sudah diterima bendahara', tone: 'stat-cash', icon: Wallet },
+          { label: 'Total transfer', value: summary.totalTransfer, description: 'Transfer yang sudah diterima bendahara', tone: 'stat-transfer', icon: Landmark },
+        ]
+      : []),
   ]
 
   return (
     <div className="stats-grid">
       {cards.map(({ label, value, description, tone, icon: Icon }) => (
         <Card className={`stat-card ${tone}`} key={label}>
-          <div className="stat-label"><span>{label}</span><Icon size={17} /></div>
+          <div className="stat-label">
+            <span>{label}</span>
+            <span className="stat-icon"><Icon size={17} /></span>
+          </div>
           <strong>{formatCurrency(value)}</strong>
           <small>{description}</small>
         </Card>
@@ -523,7 +534,7 @@ export function DashboardPage() {
           {canViewOverview &&
             activeTab !== 'profile' &&
             !(role === 'WARGA' && activeTab === 'pengurus') &&
-            summary && <SummaryCards summary={summary} />}
+            summary && <SummaryCards summary={summary} role={role} />}
 
           {canViewOverview && summary && activeTab === 'overview' && (
             <DashboardOverview role={role} summary={summary} />

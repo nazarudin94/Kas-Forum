@@ -1556,7 +1556,7 @@
   display: grid;
   margin-bottom: 20px;
   gap: 13px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
 .panel {
@@ -1573,6 +1573,17 @@
   min-height: 127px;
   flex-direction: column;
   justify-content: space-between;
+}
+
+.stat-balance,
+.stat-income,
+.stat-expense {
+  grid-column: span 2;
+}
+
+.stat-cash,
+.stat-transfer {
+  grid-column: span 3;
 }
 
 .stat-card.stat-dark {
@@ -1592,12 +1603,35 @@
   background: #fff;
 }
 
+.stat-card.stat-cash {
+  border-color: #d6e8d3;
+  color: #253e30;
+  background: linear-gradient(135deg, #f5faf2, #edf5e9);
+}
+
+.stat-card.stat-transfer {
+  border-color: #d7e8e3;
+  color: #253e30;
+  background: linear-gradient(135deg, #f3f9f7, #eaf4f1);
+}
+
 .stat-label {
   display: flex;
   align-items: center;
   justify-content: space-between;
   color: #8a988e;
   font-size: 11px;
+}
+
+.stat-icon {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: rgba(37, 59, 43, 0.06);
 }
 
 .stat-dark .stat-label,
@@ -1607,6 +1641,22 @@
 
 .stat-green .stat-label svg {
   color: #4f9864;
+}
+
+.stat-cash .stat-icon {
+  background: #e2f0df;
+}
+
+.stat-cash .stat-label svg {
+  color: #438354;
+}
+
+.stat-transfer .stat-icon {
+  background: #deeee9;
+}
+
+.stat-transfer .stat-label svg {
+  color: #408777;
 }
 
 .stat-dark .stat-label svg {
@@ -1626,6 +1676,14 @@
 
 .stat-dark > strong {
   color: #fff;
+}
+
+.stat-cash > strong {
+  color: #2f7042;
+}
+
+.stat-transfer > strong {
+  color: #347668;
 }
 
 .stat-card small {
@@ -3035,6 +3093,21 @@
 
   .secure-label {
     display: none;
+  }
+
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stat-balance {
+    grid-column: 1 / -1;
+  }
+
+  .stat-income,
+  .stat-expense,
+  .stat-cash,
+  .stat-transfer {
+    grid-column: span 1;
   }
 }
 

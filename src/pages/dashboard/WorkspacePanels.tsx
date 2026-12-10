@@ -2395,6 +2395,101 @@ function ExpenseList({
   );
 }
 
+function MonthlyPaymentProof({ payment }: { payment: Payment }) {
+  const [signedUrl, setSignedUrl] = useState<string | null>(null);
+  const [showModal, setShowModal] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function showProof() {
+    if (!payment.proofUrl) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const url = await getProofSignedUrl(payment.proofUrl);
+      if (!url) throw new Error("Bukti transfer tidak dapat dibuka.");
+      setSignedUrl(url);
+      setShowModal(true);
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Bukti transfer tidak dapat dibuka.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (!payment.proofUrl) {
+    return <small className="missing-proof">Bukti transfer tidak tersedia</small>;
+  }
+
+  return (
+    <>
+      <Button
+        className="button-small"
+        type="button"
+        variant="secondary"
+        disabled={loading}
+        onClick={() => void showProof()}
+      >
+        <FileImage size={14} /> {loading ? "Memuat..." : "Lihat bukti"}
+      </Button>
+      {error && <small className="missing-proof">{error}</small>}
+      {showModal && signedUrl && (
+        <dialog className="rbac-modal" open style={{ zIndex: 120 }}>
+          <div
+            className="rbac-modal-backdrop"
+            onClick={() => setShowModal(false)}
+          />
+          <div className="rbac-modal-dialog" style={{ maxWidth: "480px", width: "90%" }}>
+            <div className="rbac-modal-header">
+              <h3 style={{ margin: 0, fontSize: "15px" }}>
+                Bukti Transfer · {payment.houseCode ?? "Rumah"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                aria-label="Tutup bukti transfer"
+                style={{
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                  color: "#666",
+                  padding: "4px",
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div
+              style={{
+                marginTop: "14px",
+                textAlign: "center",
+                background: "#0b1612",
+                borderRadius: "10px",
+                padding: "10px",
+              }}
+            >
+              <img
+                src={signedUrl}
+                alt={`Bukti transfer ${payment.houseCode ?? "pembayaran"}`}
+                style={{
+                  maxWidth: "100%",
+                  maxHeight: "70vh",
+                  objectFit: "contain",
+                  borderRadius: "6px",
+                }}
+              />
+            </div>
+          </div>
+        </dialog>
+      )}
+    </>
+  );
+}
+
 function IncomePanel({
   onFinanceChange,
 }: {
@@ -3177,6 +3272,9 @@ function IncomePanel({
                     <div className="activity-amount">
                       <strong>{formatCurrency(payment.amountPaid)}</strong>
                       <StatusBadge status="APPROVED" />
+                      {payment.paymentMethod === "TRANSFER" && (
+                        <MonthlyPaymentProof payment={payment} />
+                      )}
                     </div>
                   </article>
                 ))}
