@@ -92,7 +92,19 @@ Deno.serve(async (request) => {
       return jsonResponse({ sent: 0, removed: 0 })
     }
 
-    const notificationPayload = JSON.stringify({ title, body, tag, url })
+    const { count: unreadCount } = await adminClient
+      .from('notifications')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('is_read', false)
+
+    const notificationPayload = JSON.stringify({
+      title,
+      body,
+      tag,
+      url,
+      unreadCount: typeof unreadCount === 'number' && unreadCount > 0 ? unreadCount : undefined,
+    })
     let sentCount = 0
     const expiredIds: number[] = []
 
