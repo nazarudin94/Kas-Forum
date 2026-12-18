@@ -107,3 +107,18 @@ export async function disableWebPush(): Promise<WebPushState> {
 
   return Notification.permission === 'denied' ? 'denied' : 'disabled'
 }
+
+type BadgeNavigator = Navigator & {
+  setAppBadge?: (count?: number) => Promise<void>
+  clearAppBadge?: () => Promise<void>
+}
+
+export function syncAppBadge(unreadCount: number): void {
+  if (typeof navigator === 'undefined') return
+  const nav = navigator as BadgeNavigator
+  if (unreadCount > 0 && typeof nav.setAppBadge === 'function') {
+    void nav.setAppBadge(unreadCount).catch(() => undefined)
+  } else if (typeof nav.clearAppBadge === 'function') {
+    void nav.clearAppBadge().catch(() => undefined)
+  }
+}

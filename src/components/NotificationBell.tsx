@@ -16,6 +16,7 @@ import {
   disableWebPush,
   enableWebPush,
   getWebPushState,
+  syncAppBadge,
   type WebPushState,
 } from '../lib/push'
 import type { AppNotification, NotificationCategory } from '../types'
@@ -59,6 +60,11 @@ export function NotificationBell({
 
   const notifications = resource.data ?? EMPTY_NOTIFICATIONS
   const unreadCount = notifications.filter((item) => !item.isRead).length
+
+  useEffect(() => {
+    if (!resource.data) return
+    syncAppBadge(unreadCount)
+  }, [resource.data, unreadCount])
 
   useEffect(() => {
     const refreshIfVisible = () => {

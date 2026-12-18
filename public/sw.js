@@ -15,6 +15,7 @@ self.addEventListener('push', (event) => {
           body: typeof parsed.body === 'string' && parsed.body ? parsed.body : payload.body,
           url: typeof parsed.url === 'string' && parsed.url.startsWith('/') ? parsed.url : '/',
           tag: typeof parsed.tag === 'string' && parsed.tag ? parsed.tag : payload.tag,
+          unreadCount: typeof parsed.unreadCount === 'number' && parsed.unreadCount > 0 ? parsed.unreadCount : undefined,
         }
       }
     } catch {
@@ -24,14 +25,23 @@ self.addEventListener('push', (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: '/kaskita.svg',
-      badge: '/kaskita.svg',
-      tag: payload.tag,
-      renotify: true,
-      data: { url: payload.url },
-    }),
+    Promise.all([
+      self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: '/kaskita.svg',
+        badge: '/kaskita.svg',
+        tag: payload.tag,
+        renotify: true,
+        data: { url: payload.url },
+      }),
+      typeof self.navigator?.setAppBadge === 'function'
+        ? self.navigator.setAppBadge(
+          typeof payload.unreadCount === 'number' && payload.unreadCount > 0
+            ? payload.unreadCount
+            : undefined,
+        ).catch(() => undefined)
+        : Promise.resolve(),
+    ]),
   )
 })
 
