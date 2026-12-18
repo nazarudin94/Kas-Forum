@@ -116,6 +116,21 @@ function announcementPayload(body: Record<string, unknown>) {
     throw new Error('Format tanggal berakhir tidak valid.')
   }
 
+  const rawEventDate = typeof body.eventDate === 'string' ? body.eventDate.trim() : ''
+  if (rawEventDate && !/^\d{4}-\d{2}-\d{2}$/.test(rawEventDate)) {
+    throw new Error('Format tanggal pelaksanaan tidak valid.')
+  }
+
+  const eventTime = typeof body.eventTime === 'string' ? body.eventTime.trim() : ''
+  if (eventTime.length > 60) {
+    throw new Error('Waktu pelaksanaan maksimal 60 karakter.')
+  }
+
+  const eventLocation = typeof body.eventLocation === 'string' ? body.eventLocation.trim() : ''
+  if (eventLocation.length > 120) {
+    throw new Error('Lokasi pelaksanaan maksimal 120 karakter.')
+  }
+
   return {
     title,
     content,
@@ -123,6 +138,9 @@ function announcementPayload(body: Record<string, unknown>) {
     is_pinned: Boolean(body.isPinned),
     is_active: body.isActive === undefined ? true : Boolean(body.isActive),
     expires_at: rawExpiresAt || null,
+    event_date: rawEventDate || null,
+    event_time: eventTime || null,
+    event_location: eventLocation || null,
   }
 }
 
@@ -135,6 +153,9 @@ function mapAnnouncement(row: Row) {
     isPinned: Boolean(row.is_pinned),
     isActive: Boolean(row.is_active),
     expiresAt: optStr(row.expires_at),
+    eventDate: optStr(row.event_date),
+    eventTime: optStr(row.event_time),
+    eventLocation: optStr(row.event_location),
     authorName: optStr(row.author_name),
     createdAt: str(row.created_at),
     updatedAt: str(row.updated_at),
@@ -343,7 +364,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (path === '/api/announcements' && method === 'GET') {
     const rows = unwrapRows(await supabase
       .from('announcements')
-      .select('id, title, content, category, is_pinned, is_active, expires_at, author_name, created_at, updated_at')
+      .select('id, title, content, category, is_pinned, is_active, expires_at, event_date, event_time, event_location, author_name, created_at, updated_at')
       .order('is_pinned', { ascending: false })
       .order('created_at', { ascending: false }))
     return rows.map((row) => mapAnnouncement(row as Row)) as T

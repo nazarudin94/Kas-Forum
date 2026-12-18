@@ -3720,6 +3720,66 @@
   margin: 0;
 }
 
+.announcement-event-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid #d9e7dc;
+  border-radius: 10px;
+  background: #f3f9f4;
+}
+
+.announcement-event-box-compact {
+  gap: 6px;
+  padding: 6px 9px;
+}
+
+.announcement-event-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #21573f;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.announcement-event-chip svg {
+  flex: 0 0 auto;
+  color: #2c6d4f;
+}
+
+.announcement-schedule-section {
+  padding: 12px;
+  border: 1px dashed #c8dccb;
+  border-radius: 10px;
+  background: #f8fbf8;
+  gap: 10px;
+}
+
+.announcement-schedule-label {
+  color: #264837;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.announcement-schedule-label small {
+  color: #708276;
+  font-weight: 500;
+}
+
+.announcement-schedule-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 520px) {
+  .announcement-schedule-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .notif-wrapper {
   position: relative;
   display: inline-flex;

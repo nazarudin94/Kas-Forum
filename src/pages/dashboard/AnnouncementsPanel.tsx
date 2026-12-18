@@ -2,6 +2,8 @@ import { useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
   Calendar,
+  Clock3,
+  MapPin,
   Megaphone,
   Pencil,
   Pin,
@@ -54,6 +56,43 @@ function isAnnouncementVisibleNow(item: Announcement, today: string): boolean {
 
 function isAnnouncementExpired(item: Announcement, today: string): boolean {
   return Boolean(item.expiresAt && item.expiresAt < today)
+}
+
+function hasEventDetails(item: Announcement): boolean {
+  return Boolean(item.eventDate || item.eventTime || item.eventLocation)
+}
+
+function AnnouncementEventMeta({
+  item,
+  compact = false,
+}: {
+  item: Announcement
+  compact?: boolean
+}) {
+  if (!hasEventDetails(item)) return null
+
+  return (
+    <div className={`announcement-event-box${compact ? ' announcement-event-box-compact' : ''}`}>
+      {item.eventDate && (
+        <span className="announcement-event-chip">
+          <Calendar size={12} aria-hidden="true" />
+          <span>{formatDate(item.eventDate)}</span>
+        </span>
+      )}
+      {item.eventTime && (
+        <span className="announcement-event-chip">
+          <Clock3 size={12} aria-hidden="true" />
+          <span>{item.eventTime}</span>
+        </span>
+      )}
+      {item.eventLocation && (
+        <span className="announcement-event-chip">
+          <MapPin size={12} aria-hidden="true" />
+          <span>{item.eventLocation}</span>
+        </span>
+      )}
+    </div>
+  )
 }
 
 export function AnnouncementsHighlightCard({
@@ -114,6 +153,7 @@ export function AnnouncementsHighlightCard({
                 <span className="announcement-date">{formatDate(item.createdAt)}</span>
               </div>
               <strong>{item.title}</strong>
+              <AnnouncementEventMeta item={item} compact />
               <p>{item.content}</p>
             </button>
           ))}
@@ -142,6 +182,9 @@ export function AnnouncementsPanel() {
   const [isPinned, setIsPinned] = useState(false)
   const [isActive, setIsActive] = useState(true)
   const [expiresAt, setExpiresAt] = useState('')
+  const [eventDate, setEventDate] = useState('')
+  const [eventTime, setEventTime] = useState('')
+  const [eventLocation, setEventLocation] = useState('')
 
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | AnnouncementCategory>('ALL')
@@ -178,6 +221,9 @@ export function AnnouncementsPanel() {
     setIsPinned(false)
     setIsActive(true)
     setExpiresAt('')
+    setEventDate('')
+    setEventTime('')
+    setEventLocation('')
     setFormError(null)
     setSuccess(null)
     dialogRef.current?.showModal()
@@ -191,6 +237,9 @@ export function AnnouncementsPanel() {
     setIsPinned(item.isPinned)
     setIsActive(item.isActive)
     setExpiresAt(item.expiresAt ?? '')
+    setEventDate(item.eventDate ?? '')
+    setEventTime(item.eventTime ?? '')
+    setEventLocation(item.eventLocation ?? '')
     setFormError(null)
     setSuccess(null)
     dialogRef.current?.showModal()
@@ -216,6 +265,9 @@ export function AnnouncementsPanel() {
       isPinned,
       isActive,
       expiresAt: expiresAt.trim() || null,
+      eventDate: eventDate.trim() || null,
+      eventTime: eventTime.trim() || null,
+      eventLocation: eventLocation.trim() || null,
     }
 
     try {
@@ -257,6 +309,9 @@ export function AnnouncementsPanel() {
           isPinned: !item.isPinned,
           isActive: item.isActive,
           expiresAt: item.expiresAt,
+          eventDate: item.eventDate,
+          eventTime: item.eventTime,
+          eventLocation: item.eventLocation,
         }),
       })
       setSuccess(
@@ -468,6 +523,7 @@ export function AnnouncementsPanel() {
                     <Megaphone size={16} aria-hidden="true" />
                     <span>{item.title}</span>
                   </h3>
+                  <AnnouncementEventMeta item={item} />
                   <p className="announcement-body">{item.content}</p>
 
                   <div className="announcement-card-foot">
@@ -550,6 +606,39 @@ export function AnnouncementsPanel() {
                 onChange={(event) => setExpiresAt(event.target.value)}
               />
             </label>
+            <div className="field field-wide announcement-schedule-section">
+              <span className="announcement-schedule-label">
+                Waktu &amp; lokasi pelaksanaan <small>(opsional — kosongkan bila tidak ada jadwal khusus)</small>
+              </span>
+              <div className="announcement-schedule-grid">
+                <label className="field">
+                  <span>Tanggal pelaksanaan</span>
+                  <input
+                    type="date"
+                    value={eventDate}
+                    onChange={(event) => setEventDate(event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>Jam / waktu</span>
+                  <input
+                    maxLength={60}
+                    value={eventTime}
+                    onChange={(event) => setEventTime(event.target.value)}
+                    placeholder="Contoh: 08:00 - 11:00 WIB"
+                  />
+                </label>
+                <label className="field field-wide">
+                  <span>Tempat / lokasi</span>
+                  <input
+                    maxLength={120}
+                    value={eventLocation}
+                    onChange={(event) => setEventLocation(event.target.value)}
+                    placeholder="Contoh: Pos Ronda Blok F / Lapangan RT"
+                  />
+                </label>
+              </div>
+            </div>
             <label className="field field-wide">
               <span>Isi pengumuman</span>
               <textarea

@@ -16,6 +16,9 @@ export interface Announcement {
   isPinned: boolean
   isActive: boolean
   expiresAt: string | null
+  eventDate: string | null
+  eventTime: string | null
+  eventLocation: string | null
   authorName: string | null
   createdAt: string
   updatedAt: string
