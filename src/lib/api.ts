@@ -1,7 +1,34 @@
 import { getSupabase } from './supabase'
-import type { PaymentBillOption } from '../types'
+import type { MoneyValue, PaymentBillOption } from '../types'
 
-type Row = Record<string, any>
+type Row = Record<string, unknown>
+
+function rel(row: Row, key: string): Row | null {
+  const value = row[key]
+  const entry = Array.isArray(value) ? value[0] : value
+  return typeof entry === 'object' && entry !== null ? (entry as Row) : null
+}
+
+function str(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback
+}
+
+function optStr(value: unknown): string | null {
+  return typeof value === 'string' ? value : null
+}
+
+function num(value: unknown): number {
+  return Number(value)
+}
+
+function optNum(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value)
+}
+
+function money(value: unknown): MoneyValue {
+  if (typeof value === 'number' || typeof value === 'string') return value
+  return 0
+}
 
 function toError(error: { message?: string } | Error): Error {
   if (error instanceof Error) return error
@@ -19,7 +46,27 @@ function unwrapRows<T>(result: { data: T[] | null; error: { message?: string } |
   return result.data
 }
 
-function bodyOf(options: RequestInit) {
+async function extractEdgeFunctionError(error: { message?: string; context?: unknown }, fallback: string): Promise<string> {
+  let message = error.message || fallback
+  if ('context' in error && error.context instanceof Response) {
+    try {
+      const errorPayload: unknown = await error.context.clone().json()
+      if (
+        typeof errorPayload === 'object'
+        && errorPayload !== null
+        && 'message' in errorPayload
+        && typeof errorPayload.message === 'string'
+      ) {
+        message = errorPayload.message
+      }
+    } catch {
+      message = error.message || fallback
+    }
+  }
+  return message || fallback
+}
+
+function bodyOf(options: RequestInit): Record<string, unknown> {
   if (typeof options.body !== 'string') return {}
   const parsed: unknown = JSON.parse(options.body)
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
@@ -82,85 +129,91 @@ function jakartaPeriodForDate(value: string): string {
 }
 
 function mapExpense(row: Row) {
+  const fundRel = rel(row, 'finance_funds')
   return {
-    id: Number(row.id),
-    fundId: Number(row.fund_id),
-    fundName: row.fund_name ?? row.finance_funds?.name,
-    title: row.title,
-    description: row.description,
-    amount: row.amount,
-    expenseDate: row.expense_date,
-    proofUrl: row.proof_url,
-    status: row.status,
-    createdAt: row.created_at,
+    id: num(row.id),
+    fundId: num(row.fund_id),
+    fundName: optStr(row.fund_name) ?? optStr(fundRel?.name) ?? '',
+    title: str(row.title),
+    description: optStr(row.description),
+    amount: money(row.amount),
+    expenseDate: str(row.expense_date),
+    proofUrl: optStr(row.proof_url),
+    status: str(row.status),
+    createdAt: str(row.created_at),
   }
 }
 
 function mapFund(row: Row) {
   return {
-    id: Number(row.id),
-    name: row.name,
-    type: row.type,
-    amountPerHouse: row.amount_per_house,
-    description: row.description,
-    startDate: row.start_date,
-    endDate: row.end_date,
-    dueDay: row.due_day !== null && row.due_day !== undefined ? Number(row.due_day) : null,
-    status: row.status,
-    createdAt: row.created_at,
+    id: num(row.id),
+    name: str(row.name),
+    type: str(row.type),
+    amountPerHouse: money(row.amount_per_house),
+    description: optStr(row.description),
+    startDate: optStr(row.start_date),
+    endDate: optStr(row.end_date),
+    dueDay: optNum(row.due_day),
+    status: str(row.status),
+    createdAt: str(row.created_at),
   }
 }
 
 function mapPengurusMember(row: Row) {
   return {
-    id: Number(row.id),
-    position: row.position,
-    fullName: row.full_name,
-    blockCode: row.block_code,
-    houseNumber: row.house_number,
-    phone: row.phone,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    id: num(row.id),
+    position: str(row.position),
+    fullName: str(row.full_name),
+    blockCode: str(row.block_code),
+    houseNumber: str(row.house_number),
+    phone: str(row.phone),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
   }
 }
 
 function mapPayment(row: Row) {
+  const housesRel = rel(row, 'houses')
+  const billsRel = rel(row, 'bills')
+  const fundsRel = rel(row, 'finance_funds')
+  const usersRel = rel(row, 'users')
   return {
-    id: Number(row.id),
-    billId: row.bill_id === null ? null : Number(row.bill_id),
-    houseId: row.house_id === null ? null : Number(row.house_id),
-    houseCode: row.houses?.house_code ?? row.house_code ?? null,
-    blockCode: row.houses?.block_code ?? row.block_code ?? null,
-    periodKey: row.bills?.period_key ?? row.period_key ?? null,
-    fundId: Number(row.fund_id),
-    fundName: row.finance_funds?.name ?? row.fund_name,
-    incomeSource: row.income_source,
-    amountPaid: row.amount_paid,
-    paymentMethod: row.payment_method,
-    proofUrl: row.proof_url,
-    notes: row.notes,
-    status: row.status,
-    rejectReason: row.reject_reason,
-    createdAt: row.created_at,
-    submittedBy: row.users?.full_name,
-    verifiedAt: row.verified_at,
-    verifierName: row.verifier_name ?? row.users?.full_name,
-    treasuryReceivedAt: row.treasury_received_at,
+    id: num(row.id),
+    billId: optNum(row.bill_id),
+    houseId: optNum(row.house_id),
+    houseCode: optStr(housesRel?.house_code) ?? optStr(row.house_code),
+    blockCode: optStr(housesRel?.block_code) ?? optStr(row.block_code),
+    periodKey: optStr(billsRel?.period_key) ?? optStr(row.period_key),
+    fundId: num(row.fund_id),
+    fundName: optStr(fundsRel?.name) ?? optStr(row.fund_name) ?? '',
+    incomeSource: optStr(row.income_source) ?? undefined,
+    amountPaid: money(row.amount_paid),
+    paymentMethod: str(row.payment_method),
+    proofUrl: optStr(row.proof_url),
+    notes: optStr(row.notes),
+    status: str(row.status),
+    rejectReason: optStr(row.reject_reason),
+    createdAt: optStr(row.created_at) ?? undefined,
+    submittedBy: optStr(usersRel?.full_name) ?? undefined,
+    verifiedAt: optStr(row.verified_at),
+    verifierName: optStr(row.verifier_name) ?? optStr(usersRel?.full_name),
+    treasuryReceivedAt: optStr(row.treasury_received_at),
   }
 }
 
 function mapBill(row: Row) {
+  const fundsRel = rel(row, 'finance_funds')
   return {
-    id: Number(row.id),
-    fundId: Number(row.fund_id),
-    fundName: row.finance_funds?.name ?? row.fund_name,
-    fundType: row.finance_funds?.type ?? row.fund_type,
-    periodKey: row.period_key,
-    amountDue: row.amount_due,
-    status: row.status,
-    dueDate: row.due_date,
-    paidAt: row.paid_at,
-    createdAt: row.created_at,
+    id: num(row.id),
+    fundId: num(row.fund_id),
+    fundName: optStr(fundsRel?.name) ?? optStr(row.fund_name) ?? '',
+    fundType: (optStr(fundsRel?.type) ?? optStr(row.fund_type) ?? 'RECURRING') as 'RECURRING' | 'EVENT',
+    periodKey: str(row.period_key),
+    amountDue: money(row.amount_due),
+    status: str(row.status),
+    dueDate: optStr(row.due_date),
+    paidAt: optStr(row.paid_at),
+    createdAt: str(row.created_at),
   }
 }
 
@@ -235,99 +288,47 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       },
     })
     if (error) {
-      let message = error.message
-      if ('context' in error && error.context instanceof Response) {
-        try {
-          const errorPayload: unknown = await error.context.clone().json()
-          if (
-            typeof errorPayload === 'object'
-            && errorPayload !== null
-            && 'message' in errorPayload
-            && typeof errorPayload.message === 'string'
-          ) {
-            message = errorPayload.message
-          }
-        } catch {
-          message = error.message
-        }
-      }
-      throw new Error(message || 'Pengelolaan akun penyewa gagal.')
+      throw new Error(await extractEdgeFunctionError(error, 'Pengelolaan akun penyewa gagal.'))
     }
     if (method === 'GET') {
-      if (!Array.isArray(data?.tenants)) throw new Error('Supabase tidak mengembalikan daftar akun penyewa.')
-      return data.tenants.map((row: Row) => ({
-        id: String(row.id),
-        username: row.username,
-        fullName: row.full_name,
-        isActive: Boolean(row.is_active),
-        createdAt: row.created_at,
-      })) as T
+      const payload = (typeof data === 'object' && data !== null ? data : {}) as Row
+      if (!Array.isArray(payload.tenants)) throw new Error('Supabase tidak mengembalikan daftar akun penyewa.')
+      return payload.tenants.map((entry) => {
+        const row = entry as Row
+        return {
+          id: str(row.id),
+          username: str(row.username),
+          fullName: str(row.full_name),
+          isActive: Boolean(row.is_active),
+          createdAt: str(row.created_at),
+        }
+      }) as T
     }
     return data as T
   }
 
   if (path === '/api/public/claimable-houses' && method === 'GET') {
     const rows = unwrapRows(await supabase.rpc('get_claimable_houses'))
-    return rows.map((row) => ({
-      houseId: Number((row as Row).house_id),
-      houseCode: (row as Row).house_code,
-      blockCode: (row as Row).block_code,
-      houseNumber: (row as Row).house_number,
-      hasAccount: Boolean((row as Row).has_account),
-    })) as T
+    return rows.map((entry) => {
+      const row = entry as Row
+      return {
+        houseId: num(row.house_id),
+        houseCode: str(row.house_code),
+        blockCode: str(row.block_code),
+        houseNumber: str(row.house_number),
+        hasAccount: Boolean(row.has_account),
+      }
+    }) as T
   }
 
   if (path === '/api/public/claim-house' && method === 'POST') {
-    const payload = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
-    // 1. Coba eksekusi melalui PostgreSQL RPC claim_warga_account terlebih dahulu
-    // RPC selalu dieksekusi pada schema public.
-    const { data: rpcData, error: rpcError } = await supabase.rpc('claim_warga_account', {
-      requested_house_id: Number(payload.houseId),
-      requested_claim_code: String(payload.claimCode ?? '').trim().toUpperCase(),
-      requested_full_name: String(payload.fullName ?? '').trim(),
-      requested_occupancy_status: String(payload.occupancyStatus ?? ''),
-      requested_phone: payload.phone ? String(payload.phone).trim() : null,
-      requested_owner_phone: payload.ownerPhone ? String(payload.ownerPhone).trim() : null,
-      requested_password: String(payload.password ?? ''),
+    const { data, error } = await supabase.functions.invoke('claim-warga-account', {
+      body,
     })
-
-    if (!rpcError && rpcData) {
-      const parsed = rpcData as { username: string; houseCode?: string; message?: string }
-      return {
-        username: parsed.username,
-        houseCode: parsed.houseCode ?? String(payload.houseId),
-        message: parsed.message ?? 'Akun warga berhasil diaktifkan.',
-      } as T
+    if (error) {
+      throw new Error(await extractEdgeFunctionError(error, 'Aktivasi akun warga gagal.'))
     }
-
-    // 2. Jika RPC belum ada di database, gunakan fallback Edge Function claim-warga-account
-    if (rpcError && (rpcError.code === 'PGRST202' || rpcError.message?.includes('not found') || rpcError.message?.includes('function public.claim_warga_account'))) {
-      const { data, error } = await supabase.functions.invoke('claim-warga-account', {
-        body: payload,
-      })
-      if (error) {
-        let message = error.message
-        if ('context' in error && error.context instanceof Response) {
-          try {
-            const errPayload: unknown = await error.context.clone().json()
-            if (
-              typeof errPayload === 'object'
-              && errPayload !== null
-              && 'message' in errPayload
-              && typeof errPayload.message === 'string'
-            ) {
-              message = errPayload.message
-            }
-          } catch {
-            message = error.message
-          }
-        }
-        throw new Error(message || 'Aktivasi akun warga gagal.')
-      }
-      return data as T
-    }
-
-    throw new Error(rpcError?.message || 'Aktivasi akun warga gagal.')
+    return data as T
   }
 
   if ((path === '/api/public/expenses' || path === '/api/ketua/expenses') && method === 'GET') {
@@ -443,9 +444,9 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       }
     }
 
-    for (const row of funds) {
-      const fund = row as Row
-      const fundId = Number(fund.id)
+    for (const entry of funds) {
+      const fund = entry as Row
+      const fundId = num(fund.id)
       const startPeriod =
         typeof fund.start_date === 'string'
           ? fund.start_date.slice(0, 7)
@@ -469,10 +470,10 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
           key: `future:${key}`,
           billId: null,
           fundId,
-          fundName: String(fund.name),
+          fundName: str(fund.name),
           fundType: 'RECURRING',
           periodKey,
-          amountDue: fund.amount_per_house,
+          amountDue: money(fund.amount_per_house),
           isFuture: true,
         })
       }
@@ -508,19 +509,22 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       .from('resident_documents')
       .select('id, house_id, resident_type, resident_name, document_type, submission_method, object_path, status, review_note, uploaded_at, reviewed_at')
       .order('document_type'))
-    return rows.map((row) => ({
-      id: Number(row.id),
-      houseId: Number(row.house_id),
-      residentType: row.resident_type,
-      residentName: row.resident_name,
-      documentType: row.document_type,
-      submissionMethod: row.submission_method,
-      objectPath: row.object_path ?? null,
-      status: row.status,
-      reviewNote: row.review_note ?? null,
-      uploadedAt: row.uploaded_at,
-      reviewedAt: row.reviewed_at ?? null,
-    })) as T
+    return rows.map((entry) => {
+      const row = entry as Row
+      return {
+        id: num(row.id),
+        houseId: num(row.house_id),
+        residentType: str(row.resident_type),
+        residentName: str(row.resident_name),
+        documentType: str(row.document_type),
+        submissionMethod: str(row.submission_method),
+        objectPath: optStr(row.object_path),
+        status: str(row.status),
+        reviewNote: optStr(row.review_note),
+        uploadedAt: str(row.uploaded_at),
+        reviewedAt: optStr(row.reviewed_at),
+      }
+    }) as T
   }
 
   if (path === '/api/warga/payments' && method === 'GET') {
@@ -677,18 +681,27 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
   if (path === '/api/bendahara/bills/unpaid' && method === 'GET') {
     const rows = unwrapRows(await supabase.rpc('get_unpaid_bills_for_cash'))
-    return rows.map((row) => ({
-      billId: Number((row as Row).bill_id),
-      houseId: Number((row as Row).house_id),
-      houseCode: (row as Row).house_code,
-      headName: (row as Row).head_name,
-      fundId: Number((row as Row).fund_id),
-      fundName: (row as Row).fund_name,
-      fundType: (row as Row).fund_type,
-      periodKey: (row as Row).period_key,
-      amountDue: (row as Row).amount_due,
-      dueDate: (row as Row).due_date ?? null,
-    })) as T
+    return rows.map((entry) => {
+      const row = entry as Row
+      const billId = optNum(row.bill_id)
+      const houseId = num(row.house_id)
+      const fundId = num(row.fund_id)
+      const periodKey = str(row.period_key)
+      return {
+        key: billId !== null ? `bill:${billId}` : `future:${houseId}:${fundId}:${periodKey}`,
+        billId,
+        houseId,
+        houseCode: str(row.house_code),
+        headName: str(row.head_name),
+        fundId,
+        fundName: str(row.fund_name),
+        fundType: (optStr(row.fund_type) ?? 'RECURRING') as 'RECURRING' | 'EVENT',
+        periodKey,
+        amountDue: money(row.amount_due),
+        dueDate: optStr(row.due_date),
+        isFuture: billId === null,
+      }
+    }) as T
   }
 
   if (path === '/api/bendahara/payments/cash' && method === 'POST') {
@@ -697,6 +710,10 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
         ? body.billIds.map((billId) => Number(billId))
         : [],
       requested_amount: String(body.amountPaid ?? ''),
+      requested_future_bills: Array.isArray(body.futureBills)
+        ? body.futureBills
+        : [],
+      requested_house_id: body.houseId ? Number(body.houseId) : null,
     }))
     return { message: 'Pembayaran tunai berhasil dicatat.' } as T
   }
@@ -709,23 +726,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       : { wargaId: Number(resetWargaMatch![1]) }
     const { data, error } = await supabase.functions.invoke('reset-warga-password', { body: resetBody })
     if (error) {
-      let message = error.message
-      if ('context' in error && error.context instanceof Response) {
-        try {
-          const errorPayload: unknown = await error.context.clone().json()
-          if (
-            typeof errorPayload === 'object'
-            && errorPayload !== null
-            && 'message' in errorPayload
-            && typeof errorPayload.message === 'string'
-          ) {
-            message = errorPayload.message
-          }
-        } catch {
-          message = error.message
-        }
-      }
-      throw new Error(message || 'Password warga gagal direset.')
+      throw new Error(await extractEdgeFunctionError(error, 'Password warga gagal direset.'))
     }
     if (!data) throw new Error('Supabase tidak mengembalikan hasil reset password.')
     return data as T
@@ -741,43 +742,74 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     const wargaByHouseId = new Map<number, { ktpVerified: boolean; kkVerified: boolean }>()
     if (wargaRes.data) {
       for (const w of wargaRes.data) {
+        const wRow = w as Row
         const item = {
-          ktpVerified: Boolean((w as Row).ktp_verified),
-          kkVerified: Boolean((w as Row).kk_verified),
+          ktpVerified: Boolean(wRow.ktp_verified),
+          kkVerified: Boolean(wRow.kk_verified),
         }
-        wargaById.set(Number(w.id), item)
-        if ((w as Row).house_id) {
-          wargaByHouseId.set(Number((w as Row).house_id), item)
+        wargaById.set(num(wRow.id), item)
+        if (wRow.house_id) {
+          wargaByHouseId.set(num(wRow.house_id), item)
         }
       }
     }
 
-    return rows.map((row) => {
-      const wById = row.warga_id ? wargaById.get(Number(row.warga_id)) : null
-      const wByHouse = row.house_id ? wargaByHouseId.get(Number(row.house_id)) : null
+    return rows.map((entry) => {
+      const row = entry as Row
+      const wById = row.warga_id ? wargaById.get(num(row.warga_id)) : null
+      const wByHouse = row.house_id ? wargaByHouseId.get(num(row.house_id)) : null
       const ktpVerified = wById?.ktpVerified ?? wByHouse?.ktpVerified ?? Boolean(row.ktp_verified)
       const kkVerified = wById?.kkVerified ?? wByHouse?.kkVerified ?? Boolean(row.kk_verified)
 
       return {
-        houseId: Number(row.house_id),
-        houseCode: row.house_code,
-        blockCode: row.block_code,
-        houseNumber: row.house_number,
-        headName: row.head_name,
-        occupancyStatus: (row.occupancy_status ?? 'OWNER_OCCUPIED') as 'OWNER_OCCUPIED' | 'RENTED' | 'VACANT',
-        ownerPhone: row.owner_phone ?? null,
-        wargaId: row.warga_id ? Number(row.warga_id) : null,
+        houseId: num(row.house_id),
+        houseCode: str(row.house_code),
+        blockCode: str(row.block_code),
+        houseNumber: str(row.house_number),
+        headName: str(row.head_name),
+        occupancyStatus: (optStr(row.occupancy_status) ?? 'OWNER_OCCUPIED') as 'OWNER_OCCUPIED' | 'RENTED' | 'VACANT',
+        ownerPhone: optStr(row.owner_phone),
+        wargaId: optNum(row.warga_id),
         ktpVerified,
         kkVerified,
-        isActive: row.is_active,
-        phoneMasked: row.phone_masked ?? null,
-        phone: row.phone ?? null,
-        claimCode: row.claim_code ?? null,
+        isActive: Boolean(row.is_active),
+        phoneMasked: optStr(row.phone_masked),
+        phone: optStr(row.phone),
+        claimCode: optStr(row.claim_code),
         hasAccount: Boolean(row.has_account),
-        outstandingBillCount: Number(row.outstanding_bill_count),
-        outstandingAmount: row.outstanding_amount,
+        outstandingBillCount: Number(row.outstanding_bill_count ?? 0),
+        outstandingAmount: money(row.outstanding_amount),
       }
     }) as T
+  }
+
+  if (path === '/api/sekretaris/houses' && method === 'POST') {
+    unwrap(await supabase.rpc('save_house_record', {
+      requested_house_id: body.houseId ? Number(body.houseId) : null,
+      requested_block_code: String(body.blockCode ?? ''),
+      requested_house_number: String(body.houseNumber ?? ''),
+      requested_head_name: String(body.headName ?? ''),
+      requested_occupancy_status: String(body.occupancyStatus ?? 'OWNER_OCCUPIED'),
+      requested_owner_phone: body.ownerPhone ? String(body.ownerPhone) : null,
+    }))
+    return { message: 'Data rumah berhasil disimpan.' } as T
+  }
+
+  const houseActiveMatch = path.match(/^\/api\/sekretaris\/houses\/(\d+)\/active$/)
+  if (houseActiveMatch && method === 'POST') {
+    unwrap(await supabase.rpc('set_house_active', {
+      requested_house_id: Number(houseActiveMatch[1]),
+      requested_is_active: Boolean(body.isActive),
+    }))
+    return { message: 'Status rumah berhasil diperbarui.' } as T
+  }
+
+  const houseClaimCodeMatch = path.match(/^\/api\/sekretaris\/houses\/(\d+)\/claim-code$/)
+  if (houseClaimCodeMatch && method === 'POST') {
+    const newCode = unwrap(await supabase.rpc('regenerate_house_claim_code', {
+      requested_house_id: Number(houseClaimCodeMatch[1]),
+    }))
+    return { claimCode: String(newCode ?? '') } as T
   }
 
   if (path === '/api/sekretaris/resident-documents/pending-count' && method === 'GET') {
@@ -799,19 +831,22 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       .eq('submission_method', 'DIGITAL')
       .order('house_id')
       .order('uploaded_at'))
-    return rows.map((row) => ({
-      id: Number(row.id),
-      houseId: Number(row.house_id),
-      residentType: row.resident_type,
-      residentName: row.resident_name,
-      documentType: row.document_type,
-      submissionMethod: row.submission_method,
-      objectPath: row.object_path ?? null,
-      status: row.status,
-      reviewNote: row.review_note ?? null,
-      uploadedAt: row.uploaded_at,
-      reviewedAt: row.reviewed_at ?? null,
-    })) as T
+    return rows.map((entry) => {
+      const row = entry as Row
+      return {
+        id: num(row.id),
+        houseId: num(row.house_id),
+        residentType: str(row.resident_type),
+        residentName: str(row.resident_name),
+        documentType: str(row.document_type),
+        submissionMethod: str(row.submission_method),
+        objectPath: optStr(row.object_path),
+        status: str(row.status),
+        reviewNote: optStr(row.review_note),
+        uploadedAt: str(row.uploaded_at),
+        reviewedAt: optStr(row.reviewed_at),
+      }
+    }) as T
   }
 
   const houseDocumentsMatch = path.match(/^\/api\/sekretaris\/houses\/(\d+)\/documents$/)
@@ -822,19 +857,19 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     return rows.map((result) => {
       const row = result as Row
       return {
-        id: row.id === null ? null : Number(row.id),
-        userId: row.user_id ?? null,
-        wargaId: row.warga_id === null ? null : Number(row.warga_id),
-        houseId: Number(row.house_id),
-        residentType: row.resident_type,
-        residentName: row.resident_name,
-        documentType: row.document_type,
-        submissionMethod: row.submission_method ?? null,
-        objectPath: row.object_path ?? null,
-        status: row.status ?? null,
-        reviewNote: row.review_note ?? null,
-        uploadedAt: row.uploaded_at ?? null,
-        reviewedAt: row.reviewed_at ?? null,
+        id: optNum(row.id),
+        userId: optStr(row.user_id),
+        wargaId: optNum(row.warga_id),
+        houseId: num(row.house_id),
+        residentType: str(row.resident_type),
+        residentName: str(row.resident_name),
+        documentType: str(row.document_type),
+        submissionMethod: optStr(row.submission_method),
+        objectPath: optStr(row.object_path),
+        status: optStr(row.status),
+        reviewNote: optStr(row.review_note),
+        uploadedAt: optStr(row.uploaded_at),
+        reviewedAt: optStr(row.reviewed_at),
       }
     }) as T
   }
@@ -879,22 +914,25 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
   if (path === '/api/ronda/schedules' && method === 'GET') {
     const rows = unwrapRows(await supabase.from('v_ronda_schedules').select('*').order('sort_order').order('house_code'))
-    return rows.map((row) => ({
-      id: Number(row.id),
-      dayKey: row.day_key,
-      dayLabel: row.day_label,
-      houseId: Number(row.house_id),
-      houseCode: row.house_code,
-      blockCode: row.block_code,
-      houseNumber: row.house_number,
-      houseIsActive: Boolean(row.house_is_active),
-      headName: row.head_name ?? null,
-      phoneMasked: row.phone_masked ?? null,
-      phone: row.phone ?? null,
-      notes: row.notes ?? null,
-      createdAt: row.created_at,
-      sortOrder: Number(row.sort_order),
-    })) as T
+    return rows.map((entry) => {
+      const row = entry as Row
+      return {
+        id: num(row.id),
+        dayKey: str(row.day_key),
+        dayLabel: str(row.day_label),
+        houseId: num(row.house_id),
+        houseCode: str(row.house_code),
+        blockCode: str(row.block_code),
+        houseNumber: str(row.house_number),
+        houseIsActive: Boolean(row.house_is_active),
+        headName: optStr(row.head_name),
+        phoneMasked: optStr(row.phone_masked),
+        phone: optStr(row.phone),
+        notes: optStr(row.notes),
+        createdAt: str(row.created_at),
+        sortOrder: Number(row.sort_order ?? 0),
+      }
+    }) as T
   }
 
   if (path === '/api/ronda/schedules' && method === 'POST') {

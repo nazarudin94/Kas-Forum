@@ -14,23 +14,17 @@ Jangan pernah mencatat nilai API key, password, token, atau secret di dokumen at
 
 ## Status dan catatan penting
 
-Status terakhir diverifikasi pada 2026-12-03:
+Status terakhir diverifikasi pada 2026-12-18:
 
 - Root Git saat ini adalah `FE`.
 - Folder Supabase CLI berada di `FE/supabase/`, satu repository dengan frontend, sehingga konfigurasi, migrations, dan Edge Functions dapat di-commit bersama kode aplikasi.
-- Schema `public` lokal pernah diselaraskan langsung dengan production; diff saat penyelarasan tersebut kosong. Production hanya dibaca selama penyelarasan tersebut.
-- Penyelarasan langsung tadi **belum direkam sebagai migration**. Karena itu, `supabase db reset` dapat menghilangkan sebagian hasil penyelarasan tersebut, dan diff migration berikutnya bisa mencampur perubahan lama dengan perubahan baru.
-- Setelah penyelarasan, ditemukan RPC `public.get_warga_profile` yang masih mencoba membaca nomor telepon dari `dev.warga_pii`. Migration `20261203000500_fix_warga_profile_public_pii_schema.sql` memperbaikinya agar menggunakan schema `public`. Migration ini diterapkan ke database lokal; production belum diubah.
-- Audit lanjutan menemukan RPC publik yang masih memeriksa `dev.users` saat menghapus warga. Migration `20261203000600_use_public_only_in_public_rpcs.sql` mengubah pemeriksaan itu menjadi pengecekan dinamis opsional, sehingga aman ketika schema `dev` tidak ada.
-- Sebelum migration korektif, history lokal dan production cocok sampai `20261203000400`. Local kini memiliki migration `20261203000500` dan `20261203000600`; production belum menerima keduanya.
-- Migration `20261204000100_mask_warga_phone_for_non_staff.sql` membatasi helper nomor: pemilik data, Sekretaris, dan Admin dapat memperoleh nomor lengkap; role lain hanya mendapat nomor tersamar. Migration sudah diterapkan ke database lokal; production belum diubah.
-- Migration `20261204000200_format_masked_warga_phone.sql` mengubah tampilan nomor tersamar menjadi tiga digit awal, minimal empat tanda `*`, dan empat digit akhir (contoh `081****1928`), serta memperbarui nomor tersamar yang sudah tersimpan. Migration sudah diterapkan dan contoh format sudah diverifikasi di database lokal; production belum diubah.
-- Migration `20261204000300_mask_own_warga_profile_phone.sql` membuat RPC profil tidak mengirim nomor lengkap kepada akun WARGA, termasuk pemilik nomor; dashboard hanya menampilkan `phoneMasked`. Nomor lengkap di profil tetap tersedia untuk Sekretaris/Admin. Migration sudah diterapkan ke database lokal; production belum diubah.
-- Migration `20261204000400_verify_auth_user_token_normalization.sql` menyediakan pemeriksaan token Auth yang hanya dapat dipanggil `service_role`. `20261204000500_reload_auth_token_verifier_schema.sql` memuat ulang schema cache PostgREST agar RPC tersebut segera tersedia. Keduanya sudah diterapkan ke database lokal; production belum diubah.
-- `admin-user-management` kini memverifikasi hasil normalisasi dua kali dan membatalkan pembuatan akun jika kolom tetap `NULL`. Restart `supabase functions serve` lokal agar runtime memakai perubahan ini; production perlu deploy ulang Edge Function setelah migration diterapkan.
-- Migration `20261204000600_track_treasury_receipts.sql` mencatat serah-terima pembayaran. Hanya pemasukan yang sudah diterima role `BENDAHARA` masuk saldo resmi; transaksi terverifikasi oleh role lain menunggu konfirmasi penerimaan Bendahara utama. Migration sudah diterapkan ke database lokal; production belum diubah.
-- Masalah pembuatan akun berulang berasal dari `RbacManagementPanel` yang memanggil RPC lama `public.admin_create_user` sebelum Edge Function; jalur RPC dapat memakai Auth user lama yang tokennya `NULL`. Pembuatan akun UI kini langsung memakai `admin-user-management`, dan migration `20261204000700_disable_legacy_admin_user_creation_rpc.sql` mencabut akses client ke RPC lama. Migration sudah diterapkan ke database lokal; production belum diubah.
-- GoTrue pernah gagal login dengan `sql: Scan error ... confirmation_token ... converting NULL to string`. Untuk akun yang dibuat langsung melalui Supabase Studio, jalankan `public.normalize_auth_user_tokens('<AUTH_USER_UUID>'::uuid)` sebelum login; Edge Functions pembuatan akun aplikasi sudah menjalankan normalisasi otomatis. `auth.users` dikelola Supabase dan tidak boleh diubah dengan migration yang mengasumsikan ownership tabel.
+- Project production `kas-blok` sudah sinkron dengan migration hingga `20261213000500_allow_cash_prepayment_twelve_months.sql` (`admin-user-management` juga sudah di-deploy dengan `must_change_password: true` saat pembuatan akun).
+- Migration terbaru `20261218000100_audit_hardening_and_lazy_cash_bills.sql` menambahkan hardening audit:
+  - Memberikan permission `can_delete = true` pada menu `rbac` untuk `ADMIN`.
+  - Mengubah `get_unpaid_bills_for_cash()` agar hanya menyinkronkan tagihan s.d. bulan berjalan (`current_month`) ke tabel `bills` dan menampilkan bulan prabayar secara virtual hingga **lazy-insert** di `record_cash_payment_batch`.
+  - Memastikan `submit_resident_payment_batch` mengecek kesesuaian `amount_due` pada branch `on conflict`.
+- `claim-warga-account`, `admin-user-management`, `reset-warga-password`, `resident-document-cleanup`, dan `tenant-user-management` perlu di-deploy ulang bersama `20261218000100`.
+- `supabase/.temp/` di luar folder `FE/` bukan bagian dari repository `FE`; jalankan seluruh perintah Supabase CLI dari root `FE/`.
 
 Sebelum mengandalkan reset lokal atau push migration lain ke production, rekonsiliasi dahulu schema hasil penyelarasan dengan migration history. Jangan membuat migration yang sekadar mengulang DDL yang sudah ada di production tanpa memeriksa dampaknya.
 

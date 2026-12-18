@@ -13,6 +13,21 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
+async function timingSafeEqualText(a: string, b: string): Promise<boolean> {
+  const encoder = new TextEncoder()
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest('SHA-256', encoder.encode(a)),
+    crypto.subtle.digest('SHA-256', encoder.encode(b)),
+  ])
+  const bytesA = new Uint8Array(hashA)
+  const bytesB = new Uint8Array(hashB)
+  let diff = 0
+  for (let i = 0; i < bytesA.length; i += 1) {
+    diff |= bytesA[i] ^ bytesB[i]
+  }
+  return diff === 0
+}
+
 Deno.serve(async (request) => {
   if (request.method !== 'POST') {
     return jsonResponse({ message: 'Method tidak diizinkan.' }, 405)
@@ -25,7 +40,8 @@ Deno.serve(async (request) => {
     return jsonResponse({ message: 'Konfigurasi pembersihan dokumen belum lengkap.' }, 500)
   }
 
-  if (request.headers.get('x-cleanup-secret') !== cleanupSecret) {
+  const providedSecret = request.headers.get('x-cleanup-secret') ?? ''
+  if (!providedSecret || !(await timingSafeEqualText(providedSecret, cleanupSecret))) {
     return jsonResponse({ message: 'Akses tidak diizinkan.' }, 401)
   }
 

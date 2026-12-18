@@ -65,7 +65,6 @@ import {
   uploadPaymentProof,
   uploadResidentDocument,
 } from "../../lib/storage";
-import { getSupabase } from "../../lib/supabase";
 import type {
   Bill,
   Expense,
@@ -2518,7 +2517,7 @@ function IncomePanel({
   const [method, setMethod] = useState<"TRANSFER" | "CASH">("TRANSFER");
   const [notes, setNotes] = useState("");
   const [selectedHouseId, setSelectedHouseId] = useState("");
-  const [selectedCashBillIds, setSelectedCashBillIds] = useState<number[]>([]);
+  const [selectedCashBillKeys, setSelectedCashBillKeys] = useState<string[]>([]);
   const [cashSearchQuery, setCashSearchQuery] = useState("");
   const [cashBlockFilter, setCashBlockFilter] = useState("ALL");
   const [monthlySearchQuery, setMonthlySearchQuery] = useState("");
@@ -2656,7 +2655,7 @@ function IncomePanel({
   const selectedCashBills = unpaidBills.filter(
     (bill) =>
       bill.houseId === activeHouse?.houseId &&
-      selectedCashBillIds.includes(bill.billId),
+      selectedCashBillKeys.includes(bill.key),
   );
   const selectedCashTotal = selectedCashBills.reduce(
     (total, bill) => total + BigInt(bill.amountDue),
@@ -2713,10 +2712,23 @@ function IncomePanel({
     setError(null);
     setSuccess(null);
     try {
+      const existingBillIds = selectedCashBills
+        .map((bill) => bill.billId)
+        .filter((billId): billId is number => billId !== null);
+      const futureBills = selectedCashBills
+        .filter((bill) => bill.billId === null)
+        .map((bill) => ({
+          fundId: bill.fundId,
+          periodKey: bill.periodKey,
+          amountDue: String(bill.amountDue),
+        }));
+
       await api("/api/bendahara/payments/cash", {
         method: "POST",
         body: jsonBody({
-          billIds: selectedCashBills.map((bill) => bill.billId),
+          houseId: activeHouse?.houseId,
+          billIds: existingBillIds,
+          futureBills,
           amountPaid: selectedCashTotal.toString(),
         }),
       });
@@ -2724,7 +2736,7 @@ function IncomePanel({
         `Pembayaran tunai ${selectedCashBills.length} tagihan untuk ${activeHouse?.houseCode ?? "rumah"} sebesar ${formatCurrency(selectedCashTotal)} tercatat dan tagihan menjadi lunas.`,
       );
       cashDialog.current?.close();
-      setSelectedCashBillIds([]);
+      setSelectedCashBillKeys([]);
       await Promise.all([unpaidBillsResource.reload(), onFinanceChange()]);
     } catch (reason) {
       setError(
@@ -3078,7 +3090,7 @@ function IncomePanel({
                     value={activeHouse ? String(activeHouse.houseId) : ""}
                     onChange={(event) => {
                       setSelectedHouseId(event.target.value);
-                      setSelectedCashBillIds([]);
+                      setSelectedCashBillKeys([]);
                     }}
                     required
                   >
@@ -3095,7 +3107,7 @@ function IncomePanel({
                   <div className="bill-payment-fund-options">
                     {cashFundGroups.map((group) => {
                       const selectedCount = group.bills.filter((bill) =>
-                        selectedCashBillIds.includes(bill.billId),
+                        selectedCashBillKeys.includes(bill.key),
                       ).length;
                       return (
                         <details
@@ -3116,23 +3128,23 @@ function IncomePanel({
                           </summary>
                           <div className="bill-payment-category-options">
                             {group.bills.map((bill) => {
-                              const selected = selectedCashBillIds.includes(
-                                bill.billId,
+                              const selected = selectedCashBillKeys.includes(
+                                bill.key,
                               );
                               return (
                                 <label
                                   className={`bill-payment-option${selected ? " bill-payment-option-selected" : ""}`}
-                                  key={bill.billId}
+                                  key={bill.key}
                                 >
                                   <input
                                     type="checkbox"
                                     checked={selected}
                                     onChange={(event) =>
-                                      setSelectedCashBillIds((current) =>
+                                      setSelectedCashBillKeys((current) =>
                                         event.target.checked
-                                          ? [...current, bill.billId]
+                                          ? [...current, bill.key]
                                           : current.filter(
-                                              (id) => id !== bill.billId,
+                                              (key) => key !== bill.key,
                                             ),
                                       )
                                     }
@@ -3536,11 +3548,10 @@ function ArrearsPanel({
     setActionError(null);
     setActionSuccess(null);
     try {
-      const { error } = await getSupabase().rpc("set_house_active", {
-        requested_house_id: house.houseId,
-        requested_is_active: isActive,
+      await api(`/api/sekretaris/houses/${house.houseId}/active`, {
+        method: "POST",
+        body: jsonBody({ isActive }),
       });
-      if (error) throw error;
       setActionSuccess(`Rumah ${house.houseCode} berhasil ${action}.`);
       await resource.reload();
     } catch (reason) {
@@ -3562,15 +3573,12 @@ function ArrearsPanel({
     setActionError(null);
     setActionSuccess(null);
     try {
-      const { data: newCode, error } = await getSupabase().rpc(
-        "regenerate_house_claim_code",
-        {
-          requested_house_id: house.houseId,
-        },
+      const result = await api<{ claimCode: string }>(
+        `/api/sekretaris/houses/${house.houseId}/claim-code`,
+        { method: "POST" },
       );
-      if (error) throw error;
       setActionSuccess(
-        `Kode klaim baru untuk rumah ${house.houseCode}: ${String(newCode)}`,
+        `Kode klaim baru untuk rumah ${house.houseCode}: ${result.claimCode}`,
       );
       await resource.reload();
     } catch (reason) {
@@ -4750,19 +4758,18 @@ function HouseRecordForm({
     setError(null);
     setSubmitting(true);
     try {
-      const { error: saveError } = await getSupabase().rpc(
-        "save_house_record",
-        {
-          requested_house_id: house?.houseId ?? null,
-          requested_block_code: blockCode,
-          requested_house_number: houseNumber,
-          requested_head_name: headName,
-          requested_occupancy_status: occupancyStatus,
-          requested_owner_phone:
+      await api("/api/sekretaris/houses", {
+        method: "POST",
+        body: jsonBody({
+          houseId: house?.houseId ?? null,
+          blockCode,
+          houseNumber,
+          headName,
+          occupancyStatus,
+          ownerPhone:
             occupancyStatus === "RENTED" ? ownerPhone.trim() || null : null,
-        },
-      );
-      if (saveError) throw saveError;
+        }),
+      });
       await onSaved(
         `Data rumah ${previewHouseCode} berhasil ${house ? "diperbarui" : "ditambahkan"}.`,
       );

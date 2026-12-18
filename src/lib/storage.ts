@@ -1,4 +1,5 @@
 import { getSupabase } from './supabase'
+import { safeProofUrl } from './format'
 import type { ResidentDocumentType } from '../types'
 
 const RESIDENT_DOCUMENT_MAX_BYTES = 300 * 1024
@@ -135,14 +136,6 @@ export async function uploadResidentDocument(file: File, documentType: ResidentD
   }
 
   const objectPath = `public/${authData.user.id}/${documentType}.webp`
-  const { error: saveError } = await supabase.rpc('save_resident_document', {
-    requested_document_type: documentType,
-    requested_object_path: objectPath,
-  })
-  if (saveError) {
-    throw new Error(`Gagal menyiapkan unggahan dokumen: ${saveError.message}`)
-  }
-
   const { error: uploadError } = await supabase.storage
     .from('resident-documents')
     .upload(objectPath, compressedBlob, {
@@ -152,6 +145,14 @@ export async function uploadResidentDocument(file: File, documentType: ResidentD
     })
   if (uploadError) {
     throw new Error(`Gagal mengunggah dokumen ${documentType}: ${uploadError.message}`)
+  }
+
+  const { error: saveError } = await supabase.rpc('save_resident_document', {
+    requested_document_type: documentType,
+    requested_object_path: objectPath,
+  })
+  if (saveError) {
+    throw new Error(`Gagal menyimpan metadata dokumen ${documentType}: ${saveError.message}`)
   }
 }
 
@@ -173,8 +174,11 @@ export async function getProofSignedUrl(proofPathOrUrl: string): Promise<string 
   if (!proofPathOrUrl) return null
 
   // Jika URL publik/eksternal standar
-  if (proofPathOrUrl.startsWith('http://') || proofPathOrUrl.startsWith('https://') || proofPathOrUrl.startsWith('blob:')) {
+  if (proofPathOrUrl.startsWith('blob:')) {
     return proofPathOrUrl
+  }
+  if (proofPathOrUrl.startsWith('http://') || proofPathOrUrl.startsWith('https://')) {
+    return safeProofUrl(proofPathOrUrl)
   }
 
   // Jika berupa path di bucket storage

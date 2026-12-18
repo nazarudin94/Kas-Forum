@@ -52,7 +52,7 @@ with permissions(role_key, menu_key, can_view, can_create, can_update, can_delet
     ('SEKRETARIS', 'user_password_reset', true, true, false, false),
     ('SEKRETARIS', 'expenses', true, false, false, false),
     ('SEKRETARIS', 'export', true, false, false, false),
-    ('ADMIN', 'rbac', true, true, true, false),
+    ('ADMIN', 'rbac', true, true, true, true),
     ('ADMIN', 'role_menu', true, true, true, false)
 )
 insert into public.role_menus (role_id, menu_id, can_view, can_create, can_update, can_delete)

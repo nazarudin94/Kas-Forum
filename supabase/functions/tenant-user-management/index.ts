@@ -54,6 +54,25 @@ function userEmail(username: string) {
   return `${username.toLowerCase()}@auth.kaskita.invalid`
 }
 
+async function ensureAuthUserTokensNormalized(
+  adminClient: ReturnType<typeof createClient>,
+  userId: string,
+) {
+  const { error: normalizeError } = await adminClient.schema('public').rpc('normalize_auth_user_tokens', {
+    requested_user_id: userId,
+  })
+  if (normalizeError) throw normalizeError
+
+  const { data: normalized, error: verifyError } = await adminClient.schema('public').rpc(
+    'auth_user_tokens_are_normalized',
+    { requested_user_id: userId },
+  )
+  if (verifyError) throw verifyError
+  if (normalized !== true) {
+    throw new Error('Supabase Auth masih memiliki kolom token yang NULL setelah normalisasi.')
+  }
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') {
     return jsonResponse(request, null, 204)
@@ -173,16 +192,15 @@ Deno.serve(async (request) => {
       if (createAuthError) throw new HttpError(`Gagal membuat akun login: ${createAuthError.message}`, 400)
       if (!authResult.user) throw new Error('Supabase Auth tidak mengembalikan akun yang dibuat.')
 
-      const { error: tokenError } = await adminClient.schema('public').rpc('normalize_auth_user_tokens', {
-        requested_user_id: authResult.user.id,
-      })
-      if (tokenError) {
+      try {
+        await ensureAuthUserTokensNormalized(adminClient, authResult.user.id)
+      } catch (reason) {
         const { error: cleanupError } = await adminClient.auth.admin.deleteUser(authResult.user.id)
         if (cleanupError) {
           console.error('Cleanup Auth setelah normalisasi token gagal:', cleanupError)
-          throw new Error(`Kolom Auth gagal dinormalisasi dan akun Auth perlu diperiksa secara manual: ${tokenError.message}`)
+          throw new Error('Kolom Auth gagal dinormalisasi dan akun Auth perlu diperiksa secara manual.')
         }
-        throw tokenError
+        throw reason
       }
 
       const { error: insertError } = await adminClient.from('users').insert({
@@ -203,6 +221,17 @@ Deno.serve(async (request) => {
           throw new Error(`Profil penyewa gagal dibuat dan akun Auth perlu diperiksa secara manual: ${insertError.message}`)
         }
         throw insertError
+      }
+
+      try {
+        await ensureAuthUserTokensNormalized(adminClient, authResult.user.id)
+      } catch (reason) {
+        const { error: cleanupError } = await adminClient.auth.admin.deleteUser(authResult.user.id)
+        if (cleanupError) {
+          console.error('Cleanup Auth setelah verifikasi token akhir gagal:', cleanupError)
+          throw new Error('Kolom Auth gagal dinormalisasi setelah profil penyewa dibuat dan perlu diperiksa secara manual.')
+        }
+        throw reason
       }
 
       return jsonResponse(request, {

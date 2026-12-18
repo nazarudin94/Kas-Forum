@@ -11,7 +11,16 @@ const thousandFormatter = new Intl.NumberFormat('id-ID', {
 })
 
 export function formatCurrency(value: MoneyValue | bigint): string {
-  return currencyFormatter.format(typeof value === 'bigint' ? value : BigInt(value))
+  if (typeof value === 'bigint') return currencyFormatter.format(value)
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return currencyFormatter.format(0)
+    return currencyFormatter.format(Math.trunc(value))
+  }
+  const trimmed = String(value).trim()
+  if (!trimmed) return currencyFormatter.format(0)
+  if (/^-?\d+$/.test(trimmed)) return currencyFormatter.format(BigInt(trimmed))
+  const parsed = Number(trimmed)
+  return currencyFormatter.format(Number.isFinite(parsed) ? Math.trunc(parsed) : 0)
 }
 
 export function formatNominalInput(value: MoneyValue): string {

@@ -180,7 +180,8 @@ export interface ClaimableHouse {
 }
 
 export interface UnpaidHouseBill {
-  billId: number
+  key: string
+  billId: number | null
   houseId: number
   houseCode: string
   headName: string
@@ -190,6 +191,7 @@ export interface UnpaidHouseBill {
   periodKey: string
   amountDue: MoneyValue
   dueDate: string | null
+  isFuture: boolean
 }
 
 export interface WargaProfile {

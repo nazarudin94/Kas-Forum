@@ -43,7 +43,12 @@ Deno.serve(async (request) => {
   }
 
   try {
-    const requestBody = await request.json() as { userId?: string; wargaId?: number }
+    let requestBody: { userId?: string; wargaId?: number }
+    try {
+      requestBody = await request.json() as { userId?: string; wargaId?: number }
+    } catch {
+      return jsonResponse(request, { message: 'Format permintaan JSON tidak valid.' }, 400)
+    }
     const schema = 'public'
     const url = Deno.env.get('SUPABASE_URL')!
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!

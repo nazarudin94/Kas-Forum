@@ -21,8 +21,7 @@ function getCorsHeaders(request: Request) {
     Vary: 'Origin',
   })
 
-  const isLocalDev = origin !== null && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
-  if (origin && (allowedOrigins.length === 0 || allowedOrigins.includes(origin) || isLocalDev)) {
+  if (origin && allowedOrigins.includes(origin)) {
     headers.set('Access-Control-Allow-Origin', origin)
   }
   return headers
@@ -40,6 +39,25 @@ function isRecord(value: unknown): value is JsonRecord {
 
 function userEmail(username: string) {
   return `${username.toLowerCase()}@auth.kaskita.invalid`
+}
+
+async function ensureAuthUserTokensNormalized(
+  adminClient: ReturnType<typeof createClient>,
+  userId: string,
+) {
+  const { error: normalizeError } = await adminClient.schema('public').rpc('normalize_auth_user_tokens', {
+    requested_user_id: userId,
+  })
+  if (normalizeError) throw normalizeError
+
+  const { data: normalized, error: verifyError } = await adminClient.schema('public').rpc(
+    'auth_user_tokens_are_normalized',
+    { requested_user_id: userId },
+  )
+  if (verifyError) throw verifyError
+  if (normalized !== true) {
+    throw new Error('Supabase Auth masih memiliki kolom token yang NULL setelah normalisasi.')
+  }
 }
 
 Deno.serve(async (request) => {
@@ -92,6 +110,9 @@ Deno.serve(async (request) => {
 
     const rawOwnerPhone = typeof body.ownerPhone === 'string' ? body.ownerPhone.trim() : ''
     const ownerPhone = occupancyStatus === 'RENTED' && rawOwnerPhone ? rawOwnerPhone : null
+    if (ownerPhone !== null && !/^[0-9+() -]{6,30}$/.test(ownerPhone)) {
+      throw new HttpError('Format nomor WhatsApp/telepon pemilik tidak valid (6–30 digit).', 400)
+    }
 
     const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : ''
     const phone = rawPhone ? rawPhone : null
@@ -177,79 +198,108 @@ Deno.serve(async (request) => {
 
     let loginUsername = house.house_code
 
-    if (existingUser) {
-      loginUsername = existingUser.username
-      const { error: updateAuthError } = await adminClient.auth.admin.updateUserById(existingUser.id, {
-        password,
-        email_confirm: true,
-      })
-      if (updateAuthError) throw updateAuthError
-
-      const { error: tokenError } = await adminClient.schema('public').rpc('normalize_auth_user_tokens', {
-        requested_user_id: existingUser.id,
-      })
-      if (tokenError) throw tokenError
-
-      const { error: updateUserError } = await adminClient
-        .from('users')
-        .update({
-          full_name: fullName,
-          is_active: true,
-          must_change_password: false,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', existingUser.id)
-      if (updateUserError) throw updateUserError
-    } else {
-      const { data: authResult, error: createAuthError } = await adminClient.auth.admin.createUser({
-        email: userEmail(loginUsername),
-        password,
-        email_confirm: true,
-      })
-      if (createAuthError) {
-        throw new HttpError(`Gagal membuat akun login (${loginUsername}): ${createAuthError.message}`, 400)
-      }
-      if (!authResult.user) {
-        throw new Error('Supabase Auth tidak mengembalikan akun baru.')
-      }
-
-      const { error: tokenError } = await adminClient.schema('public').rpc('normalize_auth_user_tokens', {
-        requested_user_id: authResult.user.id,
-      })
-      if (tokenError) {
-        const { error: cleanupError } = await adminClient.auth.admin.deleteUser(authResult.user.id)
-        if (cleanupError) {
-          console.error('Cleanup Auth setelah normalisasi token gagal:', cleanupError)
-          throw new Error(`Kolom Auth gagal dinormalisasi dan akun Auth perlu diperiksa secara manual: ${tokenError.message}`)
-        }
-        throw tokenError
-      }
-
-      const { error: insertUserError } = await adminClient.from('users').insert({
-        id: authResult.user.id,
-        username: loginUsername,
-        full_name: fullName,
-        role_id: wargaRole.id,
-        warga_id: warga.id,
-        is_active: true,
-        must_change_password: false,
-      })
-      if (insertUserError) {
-        await adminClient.auth.admin.deleteUser(authResult.user.id)
-        throw insertUserError
-      }
+    // Konsumsi kode klaim secara atomik sebelum menyentuh Auth agar dua request bersamaan tidak bisa mengklaim rumah yang sama
+    const { data: consumedCode, error: consumeCodeError } = await adminClient
+      .from('house_claim_codes')
+      .delete()
+      .eq('house_id', house.id)
+      .eq('claim_code', claimCode)
+      .select('house_id')
+      .maybeSingle()
+    if (consumeCodeError) throw consumeCodeError
+    if (!consumedCode) {
+      throw new HttpError('Kode klaim sudah digunakan atau tidak lagi berlaku.', 409)
     }
 
-    const [{ error: updateWargaError }, { error: piiPhoneError }, { error: updateHouseError }, { error: consumeCodeError }] = await Promise.all([
-      adminClient.from('warga').update({ head_name: fullName }).eq('id', warga.id),
-      adminClient.rpc('admin_save_warga_pii_phone', { target_warga_id: warga.id, requested_phone: phone }),
-      adminClient.from('houses').update({ occupancy_status: occupancyStatus, owner_phone: ownerPhone }).eq('id', house.id),
-      adminClient.from('house_claim_codes').delete().eq('house_id', house.id),
-    ])
-    if (updateWargaError) throw updateWargaError
-    if (piiPhoneError) throw piiPhoneError
-    if (updateHouseError) throw updateHouseError
-    if (consumeCodeError) throw consumeCodeError
+    let createdAuthUserId: string | null = null
+    let userProfileFinalized = false
+
+    try {
+      if (existingUser) {
+        loginUsername = existingUser.username
+        const { error: updateAuthError } = await adminClient.auth.admin.updateUserById(existingUser.id, {
+          password,
+          email_confirm: true,
+        })
+        if (updateAuthError) throw updateAuthError
+
+        await ensureAuthUserTokensNormalized(adminClient, existingUser.id)
+
+        const { error: updateUserError } = await adminClient
+          .from('users')
+          .update({
+            full_name: fullName,
+            is_active: true,
+            must_change_password: false,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', existingUser.id)
+        if (updateUserError) throw updateUserError
+        userProfileFinalized = true
+
+        await ensureAuthUserTokensNormalized(adminClient, existingUser.id)
+      } else {
+        const { data: authResult, error: createAuthError } = await adminClient.auth.admin.createUser({
+          email: userEmail(loginUsername),
+          password,
+          email_confirm: true,
+        })
+        if (createAuthError) {
+          throw new HttpError(`Gagal membuat akun login (${loginUsername}): ${createAuthError.message}`, 400)
+        }
+        if (!authResult.user) {
+          throw new Error('Supabase Auth tidak mengembalikan akun baru.')
+        }
+        createdAuthUserId = authResult.user.id
+
+        await ensureAuthUserTokensNormalized(adminClient, createdAuthUserId)
+
+        const { error: insertUserError } = await adminClient.from('users').insert({
+          id: createdAuthUserId,
+          username: loginUsername,
+          full_name: fullName,
+          role_id: wargaRole.id,
+          warga_id: warga.id,
+          is_active: true,
+          must_change_password: false,
+        })
+        if (insertUserError) throw insertUserError
+        userProfileFinalized = true
+
+        await ensureAuthUserTokensNormalized(adminClient, createdAuthUserId)
+      }
+
+      const [{ error: updateWargaError }, { error: piiPhoneError }, { error: updateHouseError }] = await Promise.all([
+        adminClient.from('warga').update({ head_name: fullName }).eq('id', warga.id),
+        adminClient.rpc('admin_save_warga_pii_phone', { target_warga_id: warga.id, requested_phone: phone }),
+        adminClient.from('houses').update({ occupancy_status: occupancyStatus, owner_phone: ownerPhone }).eq('id', house.id),
+      ])
+      if (updateWargaError) throw updateWargaError
+      if (piiPhoneError) throw piiPhoneError
+      if (updateHouseError) throw updateHouseError
+    } catch (claimErr) {
+      let authCleaned = createdAuthUserId === null
+      if (createdAuthUserId) {
+        const { error: cleanupError } = await adminClient.auth.admin.deleteUser(createdAuthUserId)
+        if (cleanupError) {
+          console.error('Cleanup Auth setelah gagal aktivasi warga:', cleanupError)
+        } else {
+          authCleaned = true
+        }
+      }
+      if (!userProfileFinalized && authCleaned) {
+        const { error: restoreCodeError } = await adminClient.from('house_claim_codes').insert({
+          house_id: house.id,
+          claim_code: claimCode,
+          failed_attempts: 0,
+          locked_until: null,
+        })
+        if (restoreCodeError) {
+          console.error('Rollback kode klaim gagal:', restoreCodeError)
+        }
+      }
+      throw claimErr
+    }
 
     return jsonResponse(request, {
       username: loginUsername,

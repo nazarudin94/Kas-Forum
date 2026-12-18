@@ -29,7 +29,11 @@ export function downloadCsv(filename: string, rows: (string | number | boolean |
       row
         .map((cell) => {
           if (cell === null || cell === undefined) return '""'
-          const str = String(cell).replace(/"/g, '""')
+          let raw = String(cell)
+          if (/^[=+\-@\t\r]/.test(raw)) {
+            raw = `'${raw}`
+          }
+          const str = raw.replace(/"/g, '""')
           return `"${str}"`
         })
         .join(','),
@@ -82,12 +86,13 @@ export function printHtmlDocument(
 ): void {
   const currentDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'full' }).format(new Date())
 
+  const safeTitle = escapeHtml(title)
   const fullHtml = `<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title}</title>
+  <title>${safeTitle}</title>
   <style>
     @page {
       size: A4 portrait;
@@ -257,7 +262,7 @@ export function printHtmlDocument(
     </div>
   </div>
 
-  <div class="doc-title">${title}</div>
+  <div class="doc-title">${safeTitle}</div>
 
   ${bodyHtml}
 

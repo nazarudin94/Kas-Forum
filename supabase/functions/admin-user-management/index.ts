@@ -192,9 +192,19 @@ Deno.serve(async (request) => {
       throw new HttpError('Fitur ini hanya tersedia untuk ADMIN.', 403)
     }
 
+    if (!isRecord(body) || typeof body.action !== 'string') {
+      throw new HttpError('Aksi pengelolaan akun tidak valid.', 400)
+    }
+
+    const requiredAction = body.action === 'create'
+      ? 'create'
+      : body.action === 'delete'
+        ? 'delete'
+        : 'update'
+
     const { data: allowed, error: permissionError } = await callerClient.rpc('has_menu_permission', {
       required_menu: 'rbac',
-      required_action: 'update',
+      required_action: requiredAction,
     })
     if (permissionError) throw permissionError
     if (!allowed) throw new HttpError('Anda tidak memiliki akses mengelola akun.', 403)
@@ -203,9 +213,6 @@ Deno.serve(async (request) => {
       auth: { persistSession: false, autoRefreshToken: false },
       db: { schema },
     })
-    if (!isRecord(body) || typeof body.action !== 'string') {
-      throw new HttpError('Aksi pengelolaan akun tidak valid.', 400)
-    }
 
     if (body.action === 'create') {
       const username = normalizedUsername(body.username)

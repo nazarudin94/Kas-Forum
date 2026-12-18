@@ -97,18 +97,6 @@ async function invokeAdminUserManagement(
     if (!rpcError.message?.includes('not found') && rpcError.code !== 'PGRST202') {
       throw new Error(rpcError.message)
     }
-  } else if (action === 'update') {
-    const { error: rpcError } = await supabase.rpc('admin_update_user', {
-      requested_user_id: body.userId,
-      requested_username: String(body.username ?? ''),
-      requested_full_name: String(body.fullName ?? ''),
-      requested_role_id: Number(body.roleId),
-      requested_warga_id: body.wargaId !== null && body.wargaId !== undefined ? Number(body.wargaId) : null,
-    })
-    if (!rpcError) return null
-    if (!rpcError.message?.includes('not found') && rpcError.code !== 'PGRST202') {
-      throw new Error(rpcError.message)
-    }
   }
 
   const { data, error } = await supabase.functions.invoke<AdminUserManagementResponse>('admin-user-management', {
