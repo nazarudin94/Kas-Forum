@@ -100,6 +100,20 @@ const BILL_DUE_LABEL: Record<BillDueState, string> = {
   upcoming: "Belum jatuh tempo",
 };
 
+const periodLabelFormatter = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "UTC",
+  month: "long",
+  year: "numeric",
+});
+
+function formatPeriodLabel(periodKey: string): string {
+  const match = periodKey.match(/^(\d{4})-(\d{2})$/);
+  if (!match) return periodKey;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 15));
+  if (Number.isNaN(date.getTime())) return periodKey;
+  return periodLabelFormatter.format(date);
+}
+
 function getJakartaDateKey() {
   const parts = jakartaDateFormatter.formatToParts(new Date());
   const getPart = (type: "year" | "month" | "day") =>
@@ -2612,20 +2626,27 @@ function IncomePanel({
     houseId: number;
     houseCode: string;
     headName: string;
-    count: number;
+    dueCount: number;
+    prepayCount: number;
   }> = [];
   for (const bill of filteredUnpaidBills) {
+    const isPrepay = bill.periodKey > currentCashPeriod;
     const existing = housesWithUnpaid.find(
       (item) => item.houseId === bill.houseId,
     );
     if (existing) {
-      existing.count += 1;
+      if (isPrepay) {
+        existing.prepayCount += 1;
+      } else {
+        existing.dueCount += 1;
+      }
     } else {
       housesWithUnpaid.push({
         houseId: bill.houseId,
         houseCode: bill.houseCode,
         headName: bill.headName,
-        count: 1,
+        dueCount: isPrepay ? 0 : 1,
+        prepayCount: isPrepay ? 1 : 0,
       });
     }
   }
@@ -2637,21 +2658,52 @@ function IncomePanel({
     ? filteredUnpaidBills.filter((bill) => bill.houseId === activeHouse.houseId)
     : [];
   const cashFundGroups = Array.from(
-    houseUnpaidBills.reduce((groups, bill) => {
-      const group = groups.get(bill.fundId);
-      if (group) {
-        group.bills.push(bill);
-      } else {
-        groups.set(bill.fundId, {
-          fundId: bill.fundId,
-          fundName: bill.fundName,
-          bills: [bill],
-        });
-      }
-      return groups;
-    }, new Map<number, { fundId: number; fundName: string; bills: UnpaidHouseBill[] }>())
+    houseUnpaidBills.reduce(
+      (groups, bill) => {
+        const isPrepay = bill.periodKey > currentCashPeriod;
+        let group = groups.get(bill.fundId);
+        if (!group) {
+          group = {
+            fundId: bill.fundId,
+            fundName: bill.fundName,
+            dueBills: [],
+            prepayBills: [],
+          };
+          groups.set(bill.fundId, group);
+        }
+        if (isPrepay) {
+          group.prepayBills.push(bill);
+        } else {
+          group.dueBills.push(bill);
+        }
+        return groups;
+      },
+      new Map<
+        number,
+        {
+          fundId: number;
+          fundName: string;
+          dueBills: UnpaidHouseBill[];
+          prepayBills: UnpaidHouseBill[];
+        }
+      >(),
+    )
       .values(),
-  );
+  ).map((group) => ({
+    ...group,
+    dueBills: [...group.dueBills].sort((left, right) =>
+      left.periodKey.localeCompare(right.periodKey),
+    ),
+    prepayBills: [...group.prepayBills].sort((left, right) =>
+      left.periodKey.localeCompare(right.periodKey),
+    ),
+  }));
+  const activeHouseDueKeys = houseUnpaidBills
+    .filter((bill) => bill.periodKey <= currentCashPeriod)
+    .map((bill) => bill.key);
+  const allDueSelected =
+    activeHouseDueKeys.length > 0 &&
+    activeHouseDueKeys.every((key) => selectedCashBillKeys.includes(key));
   const selectedCashBills = unpaidBills.filter(
     (bill) =>
       bill.houseId === activeHouse?.houseId &&
@@ -2661,6 +2713,71 @@ function IncomePanel({
     (total, bill) => total + BigInt(bill.amountDue),
     0n,
   );
+
+  function openCashDialog() {
+    setError(null);
+    setSuccess(null);
+    setCashSearchQuery("");
+    setCashBlockFilter("ALL");
+    setSelectedCashBillKeys([]);
+    cashDialog.current?.showModal();
+  }
+
+  function closeCashDialog() {
+    if (busy) return;
+    setError(null);
+    setCashSearchQuery("");
+    setCashBlockFilter("ALL");
+    setSelectedCashBillKeys([]);
+    cashDialog.current?.close();
+  }
+
+  function toggleAllDueBills() {
+    if (allDueSelected) {
+      setSelectedCashBillKeys((current) =>
+        current.filter((key) => !activeHouseDueKeys.includes(key)),
+      );
+      return;
+    }
+    setSelectedCashBillKeys((current) =>
+      Array.from(new Set([...current, ...activeHouseDueKeys])),
+    );
+  }
+
+  function renderCashBillOption(bill: UnpaidHouseBill) {
+    const selected = selectedCashBillKeys.includes(bill.key);
+    return (
+      <label
+        className={`bill-payment-option${selected ? " bill-payment-option-selected" : ""}`}
+        key={bill.key}
+      >
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={(event) =>
+            setSelectedCashBillKeys((current) =>
+              event.target.checked
+                ? [...current, bill.key]
+                : current.filter((key) => key !== bill.key),
+            )
+          }
+        />
+        <span className="bill-payment-option-main">
+          <strong>{formatPeriodLabel(bill.periodKey)}</strong>
+          <small>
+            {bill.periodKey > currentCashPeriod
+              ? "Prabayar"
+              : "Tagihan berjalan / tertunggak"}{" "}
+            · Jatuh tempo {formatDate(bill.dueDate)}
+          </small>
+          <BillDueBadge dueDate={bill.dueDate} periodKey={bill.periodKey} />
+        </span>
+        <strong className="bill-payment-option-amount">
+          {formatCurrency(bill.amountDue)}
+        </strong>
+      </label>
+    );
+  }
 
   async function recordIncome(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2736,6 +2853,8 @@ function IncomePanel({
         `Pembayaran tunai ${selectedCashBills.length} tagihan untuk ${activeHouse?.houseCode ?? "rumah"} sebesar ${formatCurrency(selectedCashTotal)} tercatat dan tagihan menjadi lunas.`,
       );
       cashDialog.current?.close();
+      setCashSearchQuery("");
+      setCashBlockFilter("ALL");
       setSelectedCashBillKeys([]);
       await Promise.all([unpaidBillsResource.reload(), onFinanceChange()]);
     } catch (reason) {
@@ -2974,11 +3093,7 @@ function IncomePanel({
             <Button
               type="button"
               variant="secondary"
-              onClick={() => {
-                setError(null);
-                setSuccess(null);
-                cashDialog.current?.showModal();
-              }}
+              onClick={openCashDialog}
               disabled={busy || unpaidBills.length === 0}
             >
               <Wallet size={17} /> Catat pembayaran tunai
@@ -2997,11 +3112,12 @@ function IncomePanel({
           />
         ) : (
           <dialog
-            className="rbac-modal"
+            className="rbac-modal cash-payment-modal"
             ref={cashDialog}
             aria-labelledby="cash-payment-dialog-title"
             onCancel={(event) => {
-              if (busy) event.preventDefault();
+              event.preventDefault();
+              closeCashDialog();
             }}
           >
             <div className="rbac-modal-head">
@@ -3013,10 +3129,7 @@ function IncomePanel({
                 className="rbac-modal-close"
                 type="button"
                 aria-label="Tutup pembayaran tunai"
-                onClick={() => {
-                  setError(null);
-                  cashDialog.current?.close();
-                }}
+                onClick={closeCashDialog}
                 disabled={busy}
               >
                 <X size={18} />
@@ -3036,6 +3149,7 @@ function IncomePanel({
                     onClick={() => {
                       setCashSearchQuery("");
                       setCashBlockFilter("ALL");
+                      setSelectedCashBillKeys([]);
                     }}
                   >
                     Reset filter
@@ -3047,14 +3161,20 @@ function IncomePanel({
                   <Search size={14} aria-hidden="true" />
                   <input
                     value={cashSearchQuery}
-                    onChange={(event) => setCashSearchQuery(event.target.value)}
+                    onChange={(event) => {
+                      setCashSearchQuery(event.target.value);
+                      setSelectedCashBillKeys([]);
+                    }}
                     placeholder="Cari rumah, warga, pos, atau periode..."
                     aria-label="Cari tagihan tunai"
                   />
                   {cashSearchQuery && (
                     <button
                       type="button"
-                      onClick={() => setCashSearchQuery("")}
+                      onClick={() => {
+                        setCashSearchQuery("");
+                        setSelectedCashBillKeys([]);
+                      }}
                       aria-label="Hapus pencarian"
                     >
                       <X size={13} />
@@ -3064,7 +3184,10 @@ function IncomePanel({
                 {availableCashBlocks.length > 1 && (
                   <select
                     value={cashBlockFilter}
-                    onChange={(event) => setCashBlockFilter(event.target.value)}
+                    onChange={(event) => {
+                      setCashBlockFilter(event.target.value);
+                      setSelectedCashBillKeys([]);
+                    }}
                     aria-label="Filter blok tagihan"
                   >
                     <option value="ALL">Semua blok</option>
@@ -3084,7 +3207,7 @@ function IncomePanel({
               />
             ) : (
               <form className="form-grid" onSubmit={recordCash}>
-                <label className="field">
+                <label className="field field-wide">
                   <span>Pilih rumah</span>
                   <select
                     value={activeHouse ? String(activeHouse.houseId) : ""}
@@ -3096,29 +3219,64 @@ function IncomePanel({
                   >
                     {housesWithUnpaid.map((house) => (
                       <option key={house.houseId} value={house.houseId}>
-                        {house.houseCode} · {house.headName} ({house.count}{" "}
-                        tagihan)
+                        {house.houseCode} · {house.headName} (
+                        {house.dueCount > 0 ? `${house.dueCount} belum lunas` : "Lunas"}
+                        {house.prepayCount > 0 ? ` · ${house.prepayCount} prabayar` : ""})
                       </option>
                     ))}
                   </select>
                 </label>
                 <div className="field field-wide">
-                  <span>Pilih tagihan belum lunas atau prabayar</span>
-                  <div className="bill-payment-fund-options">
+                  <div className="cash-payment-list-head">
+                    <span>Pilih tagihan belum lunas atau prabayar</span>
+                    <div className="cash-payment-quick-actions">
+                      {activeHouseDueKeys.length > 0 && (
+                        <button
+                          type="button"
+                          className="cash-quick-btn"
+                          onClick={toggleAllDueBills}
+                          disabled={busy}
+                        >
+                          {allDueSelected
+                            ? "Batalkan belum lunas"
+                            : `Pilih semua belum lunas (${activeHouseDueKeys.length})`}
+                        </button>
+                      )}
+                      {selectedCashBillKeys.length > 0 && (
+                        <button
+                          type="button"
+                          className="cash-quick-btn cash-quick-btn-clear"
+                          onClick={() => setSelectedCashBillKeys([])}
+                          disabled={busy}
+                        >
+                          Reset pilihan
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="bill-payment-selection">
                     {cashFundGroups.map((group) => {
-                      const selectedCount = group.bills.filter((bill) =>
+                      const groupBills = [...group.dueBills, ...group.prepayBills];
+                      const selectedCount = groupBills.filter((bill) =>
                         selectedCashBillKeys.includes(bill.key),
                       ).length;
                       return (
                         <details
                           className="bill-payment-fund-group"
                           key={group.fundId}
-                          open={cashFundGroups.length === 1}
+                          open={cashFundGroups.length === 1 || group.dueBills.length > 0}
                         >
                           <summary>
                             <span className="bill-payment-fund-name">
                               <strong>{group.fundName}</strong>
-                              <small>{group.bills.length} periode tersedia</small>
+                              <small>
+                                {group.dueBills.length > 0
+                                  ? `${group.dueBills.length} belum lunas`
+                                  : "Bulan ini lunas"}
+                                {group.prepayBills.length > 0
+                                  ? ` · ${group.prepayBills.length} prabayar`
+                                  : ""}
+                              </small>
                             </span>
                             {selectedCount > 0 && (
                               <span className="bill-payment-group-selected">
@@ -3126,81 +3284,75 @@ function IncomePanel({
                               </span>
                             )}
                           </summary>
-                          <div className="bill-payment-category-options">
-                            {group.bills.map((bill) => {
-                              const selected = selectedCashBillKeys.includes(
-                                bill.key,
-                              );
-                              return (
-                                <label
-                                  className={`bill-payment-option${selected ? " bill-payment-option-selected" : ""}`}
-                                  key={bill.key}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={selected}
-                                    onChange={(event) =>
-                                      setSelectedCashBillKeys((current) =>
-                                        event.target.checked
-                                          ? [...current, bill.key]
-                                          : current.filter(
-                                              (key) => key !== bill.key,
-                                            ),
-                                      )
-                                    }
-                                  />
-                                  <span className="bill-payment-option-main">
-                                    <strong>{bill.periodKey}</strong>
-                                    <small>
-                                      {bill.periodKey > currentCashPeriod
-                                        ? "Prabayar"
-                                        : "Tagihan berjalan / tertunggak"}{" "}
-                                      · Jatuh tempo {formatDate(bill.dueDate)}
-                                    </small>
-                                    <BillDueBadge
-                                      dueDate={bill.dueDate}
-                                      periodKey={bill.periodKey}
-                                    />
-                                  </span>
-                                  <strong className="bill-payment-option-amount">
-                                    {formatCurrency(bill.amountDue)}
-                                  </strong>
-                                </label>
-                              );
-                            })}
+                          <div className="bill-payment-fund-options">
+                            {group.dueBills.length > 0 ? (
+                              <div className="bill-payment-category">
+                                <h4>
+                                  Belum lunas / berjalan{" "}
+                                  <span>{group.dueBills.length}</span>
+                                </h4>
+                                <div className="bill-payment-category-options">
+                                  {group.dueBills.map(renderCashBillOption)}
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="cash-payment-due-clear">
+                                Tidak ada tunggakan pada pos ini. Hanya tersedia
+                                prabayar di bawah.
+                              </p>
+                            )}
+                            {group.prepayBills.length > 0 && (
+                              <details
+                                className="bill-payment-prepayment"
+                                open={group.dueBills.length === 0}
+                              >
+                                <summary>
+                                  Prabayar ({group.prepayBills.length} bulan ke
+                                  depan)
+                                </summary>
+                                <div className="bill-payment-category-options">
+                                  {group.prepayBills.map(renderCashBillOption)}
+                                </div>
+                              </details>
+                            )}
                           </div>
                         </details>
                       );
                     })}
                   </div>
-                  <span className="form-footnote">
-                    {selectedCashBills.length} tagihan dipilih
-                  </span>
                 </div>
-                <label className="field field-wide">
-                  <span>Total nominal diterima</span>
-                  <input
-                    value={formatCurrency(selectedCashTotal)}
-                    readOnly
-                  />
-                </label>
-                <div className="field-wide form-actions">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => cashDialog.current?.close()}
-                    disabled={busy}
-                  >
-                    Batal
-                  </Button>
-                  <Button
-                    type="submit"
-                    variant="secondary"
-                    disabled={busy || selectedCashBills.length === 0}
-                  >
-                    <Wallet size={17} />{" "}
-                    {busy ? "Mencatat..." : "Catat pembayaran tunai"}
-                  </Button>
+                <div className="field-wide cash-payment-sticky-footer">
+                  <div className="cash-payment-total-bar">
+                    <div>
+                      <span>
+                        Total diterima ({selectedCashBills.length} tagihan
+                        {activeHouse ? ` · ${activeHouse.houseCode}` : ""})
+                      </span>
+                    </div>
+                    <strong>{formatCurrency(selectedCashTotal)}</strong>
+                  </div>
+                  <div className="form-actions">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={closeCashDialog}
+                      disabled={busy}
+                    >
+                      Batal
+                    </Button>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      disabled={busy || selectedCashBills.length === 0}
+                    >
+                      <Wallet size={17} />{" "}
+                      {busy
+                        ? "Mencatat..."
+                        : selectedCashTotal > 0n
+                          ? `Catat Tunai · ${formatCurrency(selectedCashTotal)}`
+                          : "Catat pembayaran tunai"}
+                    </Button>
+                  </div>
                 </div>
               </form>
             )}

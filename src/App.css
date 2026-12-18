@@ -3376,6 +3376,116 @@
   .password-card {
     padding: 26px 20px;
   }
+
+  .cash-payment-sticky-footer {
+    margin: 4px -18px 0;
+    padding: 12px 18px 16px;
+  }
+}
+
+.cash-payment-modal {
+  width: min(560px, calc(100vw - 24px));
+  padding-bottom: 0;
+}
+
+.cash-payment-modal .bill-payment-selection {
+  max-height: min(320px, 42dvh);
+}
+
+.cash-payment-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cash-payment-quick-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cash-quick-btn {
+  padding: 4px 10px;
+  border: 1px solid #cfe0d2;
+  border-radius: 99px;
+  background: #f2f8f3;
+  color: #225c42;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.cash-quick-btn:hover:not(:disabled) {
+  border-color: #9ec4a6;
+  background: #e4f1e6;
+}
+
+.cash-quick-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cash-quick-btn-clear {
+  border-color: #ebd3cf;
+  background: #fff6f4;
+  color: #9c4237;
+}
+
+.cash-quick-btn-clear:hover:not(:disabled) {
+  border-color: #dfb2ab;
+  background: #ffece8;
+}
+
+.cash-payment-due-clear {
+  margin: 0;
+  font-size: 11px;
+  color: #4d735c;
+}
+
+.cash-payment-sticky-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px -22px 0;
+  padding: 14px 22px 18px;
+  border-top: 1px solid #e3ebe1;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+}
+
+.cash-payment-sticky-footer .form-actions {
+  margin-top: 0;
+}
+
+.cash-payment-total-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #dce9dc;
+  border-radius: 10px;
+  background: #f3f8f2;
+}
+
+.cash-payment-total-bar span {
+  color: #556a5d;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cash-payment-total-bar strong {
+  color: #1b4d38;
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 @media (max-width: 390px) {
