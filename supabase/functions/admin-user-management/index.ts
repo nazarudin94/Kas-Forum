@@ -244,7 +244,7 @@ Deno.serve(async (request) => {
         role_id: role.id,
         warga_id: wargaId,
         is_active: body.isActive,
-        must_change_password: false,
+        must_change_password: true,
       })
       if (insertError) {
         const { error: cleanupError } = await adminClient.auth.admin.deleteUser(authResult.user.id)

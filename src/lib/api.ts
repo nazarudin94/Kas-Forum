@@ -692,9 +692,11 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   }
 
   if (path === '/api/bendahara/payments/cash' && method === 'POST') {
-    unwrap(await supabase.rpc('record_cash_payment', {
-      requested_bill_id: Number(body.billId),
-      requested_amount: Number(body.amountPaid),
+    unwrap(await supabase.rpc('record_cash_payment_batch', {
+      requested_bill_ids: Array.isArray(body.billIds)
+        ? body.billIds.map((billId) => Number(billId))
+        : [],
+      requested_amount: String(body.amountPaid ?? ''),
     }))
     return { message: 'Pembayaran tunai berhasil dicatat.' } as T
   }

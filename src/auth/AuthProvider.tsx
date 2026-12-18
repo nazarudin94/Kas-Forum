@@ -4,6 +4,25 @@ import { AuthContext } from './AuthContext'
 import { getSupabase, usernameToAuthEmail } from '../lib/supabase'
 import type { MenuPermission, User, UserRole } from '../types'
 
+const LEGACY_SAVED_LOGIN_KEY = 'kaskita_saved_login_v1'
+const SAVED_USERNAME_KEY = 'kaskita_saved_username_v1'
+
+function purgeLegacySavedLogin() {
+  try {
+    const raw = window.localStorage.getItem(LEGACY_SAVED_LOGIN_KEY)
+    if (!raw) return
+    window.localStorage.removeItem(LEGACY_SAVED_LOGIN_KEY)
+    if (!window.localStorage.getItem(SAVED_USERNAME_KEY)) {
+      const parsed = JSON.parse(atob(raw)) as { u?: unknown }
+      if (typeof parsed.u === 'string' && parsed.u.trim()) {
+        window.localStorage.setItem(SAVED_USERNAME_KEY, parsed.u.trim())
+      }
+    }
+  } catch {
+    // Abaikan jika penyimpanan lokal dibatasi atau data legacy tidak valid
+  }
+}
+
 function isUserRole(value: string): value is UserRole {
   return value.trim().length > 0
 }
@@ -113,6 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // oxlint-disable react/set-state-in-effect
   useEffect(() => {
+    purgeLegacySavedLogin()
     let active = true
     let configTimer: number | undefined
     const supabase = (() => {
@@ -179,29 +199,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshUser])
 
   const signOut = useCallback(async () => {
+    purgeLegacySavedLogin()
     const { error } = await getSupabase().auth.signOut()
     if (error) throw error
     setUser(null)
   }, [])
 
   const changePassword = useCallback(async (password: string) => {
+    purgeLegacySavedLogin()
     const supabase = getSupabase()
     const { error } = await supabase.auth.updateUser({ password })
     if (error) throw error
     const { error: flagError } = await supabase.rpc('mark_password_changed')
     if (flagError) throw flagError
-    try {
-      const raw = window.localStorage.getItem('kaskita_saved_login_v1')
-      if (raw) {
-        const parsed = JSON.parse(atob(raw)) as { u?: unknown }
-        if (typeof parsed.u === 'string' && parsed.u) {
-          window.localStorage.setItem('kaskita_saved_login_v1', btoa(JSON.stringify({ u: parsed.u, p: password })))
-        }
-      }
-    } catch {
-      // Abaikan jika penyimpanan lokal dibatasi
-    }
-  }, [])
+    await refreshUser()
+  }, [refreshUser])
 
   const value = useMemo(
     () => ({ user, loading, startupError, signIn, signOut, refreshUser, changePassword }),

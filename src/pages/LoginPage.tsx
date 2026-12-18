@@ -20,38 +20,52 @@ import type { ClaimableHouse, HouseOccupancyStatus } from "../types";
 
 type AuthMode = "login" | "claim";
 
-const SAVED_LOGIN_KEY = "kaskita_saved_login_v1";
+const LEGACY_SAVED_LOGIN_KEY = "kaskita_saved_login_v1";
+const SAVED_USERNAME_KEY = "kaskita_saved_username_v1";
 
-function loadSavedCredentials(): {
+function loadSavedUsername(): {
   username: string;
-  password: string;
   remember: boolean;
 } {
   try {
-    const raw = window.localStorage.getItem(SAVED_LOGIN_KEY);
-    if (!raw) return { username: "", password: "", remember: true };
-    const parsed = JSON.parse(atob(raw)) as { u?: unknown; p?: unknown };
-    if (typeof parsed.u === "string" && typeof parsed.p === "string") {
-      return { username: parsed.u, password: parsed.p, remember: true };
+    const legacyRaw = window.localStorage.getItem(LEGACY_SAVED_LOGIN_KEY);
+    if (legacyRaw) {
+      window.localStorage.removeItem(LEGACY_SAVED_LOGIN_KEY);
+      try {
+        const parsed = JSON.parse(atob(legacyRaw)) as { u?: unknown };
+        if (typeof parsed.u === "string" && parsed.u.trim()) {
+          const recovered = parsed.u.trim();
+          window.localStorage.setItem(SAVED_USERNAME_KEY, recovered);
+          return { username: recovered, remember: true };
+        }
+      } catch {
+        // Abaikan jika format penyimpanan lama tidak valid
+      }
+    }
+
+    const saved = window.localStorage.getItem(SAVED_USERNAME_KEY);
+    if (saved && saved.trim()) {
+      return { username: saved.trim(), remember: true };
     }
   } catch {
-    // Abaikan jika format penyimpanan lama tidak valid
+    // Abaikan jika storage dibatasi browser
   }
-  return { username: "", password: "", remember: true };
+  return { username: "", remember: true };
 }
 
-function saveCredentials(username: string, password: string) {
+function saveUsername(username: string) {
   try {
-    const encoded = btoa(JSON.stringify({ u: username, p: password }));
-    window.localStorage.setItem(SAVED_LOGIN_KEY, encoded);
+    window.localStorage.removeItem(LEGACY_SAVED_LOGIN_KEY);
+    window.localStorage.setItem(SAVED_USERNAME_KEY, username.trim());
   } catch {
     // Abaikan jika storage penuh / dibatasi browser
   }
 }
 
-function clearSavedCredentials() {
+function clearSavedUsername() {
   try {
-    window.localStorage.removeItem(SAVED_LOGIN_KEY);
+    window.localStorage.removeItem(LEGACY_SAVED_LOGIN_KEY);
+    window.localStorage.removeItem(SAVED_USERNAME_KEY);
   } catch {
     // Abaikan jika storage dibatasi
   }
@@ -71,13 +85,13 @@ export function LoginPage() {
     const isClaim = params.get("mode") === "claim" || Boolean(rawCode);
     return { isClaim, rawCode, rawHouse };
   });
-  const [savedCreds] = useState(() => loadSavedCredentials());
+  const [savedUsername] = useState(() => loadSavedUsername());
   const [mode, setMode] = useState<AuthMode>(() =>
     initialParams.isClaim ? "claim" : "login",
   );
-  const [username, setUsername] = useState(() => savedCreds.username);
-  const [password, setPassword] = useState(() => savedCreds.password);
-  const [rememberMe, setRememberMe] = useState(() => savedCreds.remember);
+  const [username, setUsername] = useState(() => savedUsername.username);
+  const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(() => savedUsername.remember);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,11 +199,16 @@ export function LoginPage() {
       const trimmedUsername = username.trim();
       const user = await signIn(trimmedUsername, password);
       if (rememberMe) {
-        saveCredentials(trimmedUsername, password);
+        saveUsername(trimmedUsername);
       } else {
-        clearSavedCredentials();
+        clearSavedUsername();
       }
-      navigate(dashboardPathForRole(user.role), { replace: true });
+      navigate(
+        user.mustChangePassword
+          ? "/change-password"
+          : dashboardPathForRole(user.role),
+        { replace: true },
+      );
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -444,7 +463,7 @@ export function LoginPage() {
                     onChange={(event) => {
                       const checked = event.target.checked;
                       setRememberMe(checked);
-                      if (!checked) clearSavedCredentials();
+                      if (!checked) clearSavedUsername();
                     }}
                     style={{
                       width: "16px",
@@ -454,7 +473,7 @@ export function LoginPage() {
                       margin: 0,
                     }}
                   />
-                  <span>Ingat username &amp; password di perangkat ini</span>
+                  <span>Ingat username di perangkat ini</span>
                 </label>
                 <Button
                   className="login-submit"
