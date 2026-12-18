@@ -1,10 +1,38 @@
 export type BuiltInUserRole = 'WARGA' | 'BENDAHARA' | 'KETUA' | 'SEKRETARIS' | 'ADMIN'
 export type UserRole = BuiltInUserRole | (string & {})
 export type MoneyValue = string | number
-export type PaymentStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+export type PaymentStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'VOID'
 export type BillStatus = 'UNPAID' | 'PENDING' | 'PAID'
 
 export type RondaDayKey = 'SENIN' | 'SELASA' | 'RABU' | 'KAMIS' | 'JUMAT' | 'SABTU' | 'MINGGU'
+
+export type AnnouncementCategory = 'INFO' | 'KEGIATAN' | 'PENTING' | 'RAPAT'
+
+export interface Announcement {
+  id: number
+  title: string
+  content: string
+  category: AnnouncementCategory
+  isPinned: boolean
+  isActive: boolean
+  expiresAt: string | null
+  authorName: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type NotificationCategory = 'PAYMENT' | 'ANNOUNCEMENT' | 'DOCUMENT' | 'SYSTEM' | 'INFO'
+
+export interface AppNotification {
+  id: number
+  title: string
+  body: string
+  category: NotificationCategory
+  targetTab: string | null
+  isRead: boolean
+  readAt: string | null
+  createdAt: string
+}
 
 export interface RondaSchedule {
   id: number
@@ -105,6 +133,8 @@ export interface Payment {
   notes?: string | null
   status: PaymentStatus
   rejectReason?: string | null
+  voidReason?: string | null
+  voidedAt?: string | null
   createdAt?: string
   submittedBy?: string
   verifiedAt?: string | null
@@ -145,8 +175,53 @@ export interface Expense {
   amount: MoneyValue
   expenseDate: string
   proofUrl: string | null
-  status: 'PENDING' | 'APPROVED'
+  status: 'PENDING' | 'APPROVED' | 'VOID'
+  voidReason?: string | null
+  voidedAt?: string | null
   createdAt: string
+}
+
+export interface MonthlyTrendPoint {
+  periodKey: string
+  totalIncome: MoneyValue
+  totalExpense: MoneyValue
+  net: MoneyValue
+}
+
+export interface ComplianceSummary {
+  periodKey: string
+  totalHouses: number
+  paidHouses: number
+  pendingHouses: number
+  unpaidHouses: number
+  ratePercent: number
+}
+
+export interface FinancialTrends {
+  monthly: MonthlyTrendPoint[]
+  compliance: ComplianceSummary
+}
+
+export interface LedgerEntry {
+  key: string
+  direction: 'IN' | 'OUT'
+  refId: number
+  fundId: number
+  fundName: string
+  txDate: string
+  description: string
+  method: 'CASH' | 'TRANSFER' | 'EXPENSE'
+  credit: MoneyValue
+  debit: MoneyValue
+  runningBalance: MoneyValue
+}
+
+export interface GeneralLedgerResponse {
+  openingBalance: MoneyValue
+  totalCredit: MoneyValue
+  totalDebit: MoneyValue
+  closingBalance: MoneyValue
+  entries: LedgerEntry[]
 }
 
 export type HouseOccupancyStatus = 'OWNER_OCCUPIED' | 'RENTED' | 'VACANT'

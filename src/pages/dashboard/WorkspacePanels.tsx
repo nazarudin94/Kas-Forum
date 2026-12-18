@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Ban,
   CalendarCheck,
   Check,
   Copy,
@@ -46,6 +47,8 @@ import {
   canExportDocuments,
   exportApprovedMonthlyPaymentsCsv,
   exportApprovedMonthlyPaymentsPrint,
+  exportExpensesCsv,
+  exportExpensesPrint,
   exportRondaScheduleCsv,
   exportRondaSchedulePrint,
   exportWargaListCsv,
@@ -2239,7 +2242,14 @@ function BendaharaExpensePanel({
           </div>
         </form>
       </Card>
-      <ExpenseList resource={expensesResource} />
+      <ExpenseList
+        resource={expensesResource}
+        funds={fundsResource.data ?? []}
+        canManage
+        onChanged={async () => {
+          await Promise.all([expensesResource.reload(), onFinanceChange()]);
+        }}
+      />
     </div>
   );
 }
@@ -2249,7 +2259,17 @@ function ReadonlyExpensePanel({ endpoint }: { endpoint: string }) {
   return <ExpenseList resource={resource} />;
 }
 
-function ExpenseItemRow({ expense }: { expense: Expense }) {
+function ExpenseItemRow({
+  expense,
+  canManage = false,
+  onEdit,
+  onVoid,
+}: {
+  expense: Expense;
+  canManage?: boolean;
+  onEdit?: (expense: Expense) => void;
+  onVoid?: (expense: Expense) => void;
+}) {
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
@@ -2266,8 +2286,13 @@ function ExpenseItemRow({ expense }: { expense: Expense }) {
     };
   }, [expense.proofUrl]);
 
+  const isVoid = expense.status === "VOID";
+
   return (
-    <article className="expense-row" key={expense.id}>
+    <article
+      className={`expense-row${isVoid ? " expense-row-void" : ""}`}
+      key={expense.id}
+    >
       <span className="expense-symbol">
         <ArrowDownLeft size={18} />
       </span>
@@ -2277,6 +2302,9 @@ function ExpenseItemRow({ expense }: { expense: Expense }) {
           {expense.fundName} · {formatDate(expense.expenseDate)}
         </span>
         {expense.description && <small>{expense.description}</small>}
+        {isVoid && expense.voidReason && (
+          <small className="reject-note">Alasan batal: {expense.voidReason}</small>
+        )}
         {signedUrl && (
           <>
             <button
@@ -2371,8 +2399,30 @@ function ExpenseItemRow({ expense }: { expense: Expense }) {
         )}
       </div>
       <div className="expense-value">
-        <strong>{formatCurrency(expense.amount)}</strong>
+        <strong className={isVoid ? "tx-amount-void" : undefined}>
+          {formatCurrency(expense.amount)}
+        </strong>
         <StatusBadge status={expense.status} />
+        {canManage && !isVoid && (
+          <div className="tx-row-actions">
+            <button
+              type="button"
+              className="tx-action-btn"
+              onClick={() => onEdit?.(expense)}
+              title="Edit pengeluaran"
+            >
+              <Pencil size={12} /> Edit
+            </button>
+            <button
+              type="button"
+              className="tx-action-btn tx-action-btn-danger"
+              onClick={() => onVoid?.(expense)}
+              title="Batalkan pengeluaran"
+            >
+              <Ban size={12} /> Batal
+            </button>
+          </div>
+        )}
       </div>
     </article>
   );
@@ -2380,29 +2430,436 @@ function ExpenseItemRow({ expense }: { expense: Expense }) {
 
 function ExpenseList({
   resource,
+  funds = [],
+  canManage = false,
+  onChanged,
 }: {
   resource: { data: Expense[] | null; loading: boolean; error: string | null };
+  funds?: FinanceFund[];
+  canManage?: boolean;
+  onChanged?: () => Promise<void>;
 }) {
+  const { user } = useAuth();
+  const canExport = canExportDocuments(user);
+  const allExpenses = resource.data ?? [];
+
+  const [periodMode, setPeriodMode] = useState<"ALL" | "YEAR" | "MONTH" | "RANGE">("ALL");
+  const [selectedYear, setSelectedYear] = useState(() => getJakartaDateKey().slice(0, 4));
+  const [selectedMonth, setSelectedMonth] = useState(() => getJakartaDateKey().slice(0, 7));
+  const [rangeStart, setRangeStart] = useState("");
+  const [rangeEnd, setRangeEnd] = useState("");
+  const [showVoided, setShowVoided] = useState(true);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const editDialogRef = useRef<HTMLDialogElement>(null);
+  const voidDialogRef = useRef<HTMLDialogElement>(null);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [voidingExpense, setVoidingExpense] = useState<Expense | null>(null);
+  const [editFundId, setEditFundId] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [editAmount, setEditAmount] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editReason, setEditReason] = useState("");
+  const [voidReason, setVoidReason] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const availableYears = Array.from(
+    new Set(allExpenses.map((e) => e.expenseDate.slice(0, 4)).filter(Boolean)),
+  ).sort((a, b) => b.localeCompare(a));
+
+  const filteredExpenses = allExpenses.filter((exp) => {
+    if (!showVoided && exp.status === "VOID") return false;
+    if (periodMode === "YEAR") return exp.expenseDate.startsWith(`${selectedYear}-`);
+    if (periodMode === "MONTH") return exp.expenseDate.startsWith(`${selectedMonth}-`);
+    if (periodMode === "RANGE") {
+      if (rangeStart && exp.expenseDate < rangeStart) return false;
+      if (rangeEnd && exp.expenseDate > rangeEnd) return false;
+    }
+    return true;
+  });
+
+  const periodLabel =
+    periodMode === "YEAR"
+      ? `Tahun ${selectedYear}`
+      : periodMode === "MONTH"
+        ? `Bulan ${formatPeriodLabel(selectedMonth)}`
+        : periodMode === "RANGE"
+          ? `${rangeStart || "..."} s.d. ${rangeEnd || "..."}`
+          : "Semua periode";
+
+  const activeTotal = filteredExpenses
+    .filter((exp) => exp.status === "APPROVED")
+    .reduce((sum, exp) => sum + BigInt(exp.amount), 0n);
+
+  function openEdit(expense: Expense) {
+    setEditingExpense(expense);
+    setEditFundId(String(expense.fundId));
+    setEditTitle(expense.title);
+    setEditAmount(formatNominalInput(expense.amount));
+    setEditDate(expense.expenseDate);
+    setEditDescription(expense.description ?? "");
+    setEditReason("");
+    setActionError(null);
+    editDialogRef.current?.showModal();
+  }
+
+  function openVoid(expense: Expense) {
+    setVoidingExpense(expense);
+    setVoidReason("");
+    setActionError(null);
+    voidDialogRef.current?.showModal();
+  }
+
+  async function submitEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingExpense) return;
+    const numericAmount = parseNominalInput(editAmount);
+    if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0) {
+      setActionError("Nominal harus berupa bilangan bulat positif.");
+      return;
+    }
+    if (!editReason.trim()) {
+      setActionError("Alasan koreksi wajib diisi.");
+      return;
+    }
+    setSaving(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await api(`/api/bendahara/expenses/${editingExpense.id}`, {
+        method: "PUT",
+        body: jsonBody({
+          fundId: Number(editFundId),
+          title: editTitle.trim(),
+          amount: numericAmount,
+          expenseDate: editDate,
+          description: editDescription.trim() || null,
+          reason: editReason.trim(),
+        }),
+      });
+      editDialogRef.current?.close();
+      setActionSuccess("Perubahan pengeluaran berhasil disimpan dan tercatat di audit log.");
+      await onChanged?.();
+    } catch (reason) {
+      setActionError(
+        reason instanceof Error ? reason.message : "Pengeluaran gagal diperbarui.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function submitVoid(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!voidingExpense) return;
+    if (!voidReason.trim()) {
+      setActionError("Alasan pembatalan wajib diisi.");
+      return;
+    }
+    setSaving(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await api(`/api/bendahara/expenses/${voidingExpense.id}/void`, {
+        method: "POST",
+        body: jsonBody({ reason: voidReason.trim() }),
+      });
+      voidDialogRef.current?.close();
+      setActionSuccess("Pengeluaran dibatalkan dan tetap tersimpan sebagai jejak audit.");
+      await onChanged?.();
+    } catch (reason) {
+      setActionError(
+        reason instanceof Error ? reason.message : "Pengeluaran gagal dibatalkan.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <Card>
       <SectionTitle
         title="Riwayat pengeluaran"
-        description="Pengeluaran dan bukti nota yang dapat dilihat."
+        description={`Total disetujui (${periodLabel}): ${formatCurrency(activeTotal)}`}
+        action={
+          canExport && filteredExpenses.length > 0 ? (
+            <div className="arrears-heading-actions">
+              <Button
+                className="button-small"
+                type="button"
+                variant="secondary"
+                onClick={() => exportExpensesPrint(filteredExpenses, periodLabel)}
+              >
+                <Printer size={14} /> Unduh PDF
+              </Button>
+              <Button
+                className="button-small"
+                type="button"
+                variant="secondary"
+                onClick={() => exportExpensesCsv(filteredExpenses, periodLabel)}
+              >
+                <Download size={14} /> Unduh CSV
+              </Button>
+            </div>
+          ) : undefined
+        }
       />
+
+      {actionError && <Notice>{actionError}</Notice>}
+      {actionSuccess && <Notice variant="success">{actionSuccess}</Notice>}
+
+      {allExpenses.length > 0 && (
+        <div className="payment-filter-panel">
+          <div className="payment-filter-heading">
+            <strong>
+              Filter periode ({filteredExpenses.length} dari {allExpenses.length})
+            </strong>
+            {periodMode !== "ALL" && (
+              <button
+                type="button"
+                className="payment-filter-reset"
+                onClick={() => {
+                  setPeriodMode("ALL");
+                  setRangeStart("");
+                  setRangeEnd("");
+                }}
+              >
+                Reset filter
+              </button>
+            )}
+          </div>
+          <div className="payment-filter-controls">
+            <select
+              value={periodMode}
+              onChange={(event) =>
+                setPeriodMode(event.target.value as "ALL" | "YEAR" | "MONTH" | "RANGE")
+              }
+              aria-label="Mode filter periode pengeluaran"
+            >
+              <option value="ALL">Semua periode</option>
+              <option value="MONTH">Per bulan</option>
+              <option value="YEAR">Per tahun</option>
+              <option value="RANGE">Rentang tanggal</option>
+            </select>
+            {periodMode === "MONTH" && (
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(event) => setSelectedMonth(event.target.value)}
+                aria-label="Pilih bulan pengeluaran"
+              />
+            )}
+            {periodMode === "YEAR" && (
+              <select
+                value={selectedYear}
+                onChange={(event) => setSelectedYear(event.target.value)}
+                aria-label="Pilih tahun pengeluaran"
+              >
+                {(availableYears.length > 0 ? availableYears : [selectedYear]).map((yr) => (
+                  <option key={yr} value={yr}>
+                    Tahun {yr}
+                  </option>
+                ))}
+              </select>
+            )}
+            {canManage && allExpenses.some((e) => e.status === "VOID") && (
+              <label className="period-void-toggle">
+                <input
+                  type="checkbox"
+                  checked={showVoided}
+                  onChange={(event) => setShowVoided(event.target.checked)}
+                />
+                <span>Tampilkan batal</span>
+              </label>
+            )}
+          </div>
+          {periodMode === "RANGE" && (
+            <div className="ledger-custom-dates">
+              <label className="field">
+                <span>Dari tanggal</span>
+                <input
+                  type="date"
+                  value={rangeStart}
+                  onChange={(event) => setRangeStart(event.target.value)}
+                />
+              </label>
+              <label className="field">
+                <span>Sampai tanggal</span>
+                <input
+                  type="date"
+                  value={rangeEnd}
+                  onChange={(event) => setRangeEnd(event.target.value)}
+                />
+              </label>
+            </div>
+          )}
+        </div>
+      )}
+
       {resource.error && <Notice>{resource.error}</Notice>}
       {resource.loading && !resource.data ? (
         <LoadingState />
-      ) : !resource.data?.length ? (
+      ) : !filteredExpenses.length ? (
         <EmptyState
           title="Belum ada pengeluaran"
-          description="Pengeluaran yang dicatat akan muncul di sini."
+          description="Pengeluaran pada periode ini akan muncul di sini."
         />
       ) : (
         <div className="expense-list">
-          {resource.data.map((expense) => (
-            <ExpenseItemRow key={expense.id} expense={expense} />
+          {filteredExpenses.map((expense) => (
+            <ExpenseItemRow
+              key={expense.id}
+              expense={expense}
+              canManage={canManage}
+              onEdit={openEdit}
+              onVoid={openVoid}
+            />
           ))}
         </div>
+      )}
+
+      {canManage && (
+        <>
+          <dialog className="rbac-modal" ref={editDialogRef} aria-labelledby="edit-expense-title">
+            <div className="rbac-modal-head">
+              <div>
+                <h2 id="edit-expense-title">Koreksi pengeluaran</h2>
+                <p>Perubahan tercatat otomatis di audit log beserta alasan koreksi.</p>
+              </div>
+              <button
+                className="rbac-modal-close"
+                type="button"
+                aria-label="Tutup edit pengeluaran"
+                onClick={() => editDialogRef.current?.close()}
+                disabled={saving}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form className="rbac-create-form" onSubmit={submitEdit}>
+              {actionError && <Notice>{actionError}</Notice>}
+              <div className="rbac-create-grid">
+                <label className="field">
+                  <span>Pos keuangan</span>
+                  <select
+                    value={editFundId}
+                    onChange={(event) => setEditFundId(event.target.value)}
+                    required
+                  >
+                    {funds.map((fund) => (
+                      <option key={fund.id} value={fund.id}>
+                        {fund.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Tanggal</span>
+                  <input
+                    type="date"
+                    value={editDate}
+                    onChange={(event) => setEditDate(event.target.value)}
+                    required
+                  />
+                </label>
+                <label className="field field-wide">
+                  <span>Nama pengeluaran</span>
+                  <input
+                    maxLength={150}
+                    value={editTitle}
+                    onChange={(event) => setEditTitle(event.target.value)}
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Nominal (Rp)</span>
+                  <MoneyInput value={editAmount} onValueChange={setEditAmount} required />
+                </label>
+                <label className="field field-wide">
+                  <span>Keterangan <small>(opsional)</small></span>
+                  <textarea
+                    rows={2}
+                    value={editDescription}
+                    onChange={(event) => setEditDescription(event.target.value)}
+                  />
+                </label>
+                <label className="field field-wide">
+                  <span>Alasan koreksi <small>(wajib)</small></span>
+                  <input
+                    maxLength={500}
+                    value={editReason}
+                    onChange={(event) => setEditReason(event.target.value)}
+                    placeholder="Contoh: Salah ketik nominal dari nota asli"
+                    required
+                  />
+                </label>
+              </div>
+              <div className="form-actions">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => editDialogRef.current?.close()}
+                  disabled={saving}
+                >
+                  Batal
+                </Button>
+                <Button type="submit" disabled={saving}>
+                  {saving ? "Menyimpan..." : "Simpan koreksi"}
+                </Button>
+              </div>
+            </form>
+          </dialog>
+
+          <dialog className="rbac-modal" ref={voidDialogRef} aria-labelledby="void-expense-title">
+            <div className="rbac-modal-head">
+              <div>
+                <h2 id="void-expense-title">Batalkan pengeluaran</h2>
+                <p>
+                  Transaksi <strong>{voidingExpense?.title}</strong> tidak akan dihapus, melainkan
+                  ditandai <b>Dibatalkan</b> agar jejak audit tetap utuh.
+                </p>
+              </div>
+              <button
+                className="rbac-modal-close"
+                type="button"
+                aria-label="Tutup pembatalan pengeluaran"
+                onClick={() => voidDialogRef.current?.close()}
+                disabled={saving}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form className="rbac-create-form" onSubmit={submitVoid}>
+              {actionError && <Notice>{actionError}</Notice>}
+              <label className="field field-wide">
+                <span>Alasan pembatalan <small>(wajib)</small></span>
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={voidReason}
+                  onChange={(event) => setVoidReason(event.target.value)}
+                  placeholder="Contoh: Transaksi tercatat ganda"
+                  required
+                />
+              </label>
+              <div className="form-actions">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => voidDialogRef.current?.close()}
+                  disabled={saving}
+                >
+                  Tutup
+                </Button>
+                <Button type="submit" variant="danger" disabled={saving}>
+                  <Ban size={15} /> {saving ? "Membatalkan..." : "Konfirmasi batalkan"}
+                </Button>
+              </div>
+            </form>
+          </dialog>
+        </>
       )}
     </Card>
   );
@@ -2518,6 +2975,9 @@ function IncomePanel({
   const approvedMonthlyResource = useResource<Payment[]>(
     "/api/bendahara/payments/approved-monthly",
   );
+  const otherIncomeResource = useResource<Payment[]>(
+    "/api/bendahara/income/other",
+  );
   const reloadApprovedMonthly = approvedMonthlyResource.reload;
   const awaitingTreasuryResource = useResource<Payment[]>(
     isMainTreasurer ? "/api/bendahara/payments/awaiting-treasury" : null,
@@ -2525,6 +2985,8 @@ function IncomePanel({
   const reloadAwaitingTreasury = awaitingTreasuryResource.reload;
   const incomeDialog = useRef<HTMLDialogElement>(null);
   const cashDialog = useRef<HTMLDialogElement>(null);
+  const editOtherIncomeDialog = useRef<HTMLDialogElement>(null);
+  const voidPaymentDialog = useRef<HTMLDialogElement>(null);
   const [fundId, setFundId] = useState("");
   const [source, setSource] = useState("");
   const [amount, setAmount] = useState("");
@@ -2536,7 +2998,17 @@ function IncomePanel({
   const [cashBlockFilter, setCashBlockFilter] = useState("ALL");
   const [monthlySearchQuery, setMonthlySearchQuery] = useState("");
   const [monthlyBlockFilter, setMonthlyBlockFilter] = useState("ALL");
+  const [monthlyYearFilter, setMonthlyYearFilter] = useState("ALL");
   const [monthlyPeriodFilter, setMonthlyPeriodFilter] = useState("ALL");
+  const [editingOtherIncome, setEditingOtherIncome] = useState<Payment | null>(null);
+  const [voidingPayment, setVoidingPayment] = useState<Payment | null>(null);
+  const [editIncomeFundId, setEditIncomeFundId] = useState("");
+  const [editIncomeSource, setEditIncomeSource] = useState("");
+  const [editIncomeAmount, setEditIncomeAmount] = useState("");
+  const [editIncomeMethod, setEditIncomeMethod] = useState<"TRANSFER" | "CASH">("TRANSFER");
+  const [editIncomeNotes, setEditIncomeNotes] = useState("");
+  const [editIncomeReason, setEditIncomeReason] = useState("");
+  const [voidPaymentReason, setVoidPaymentReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -2577,17 +3049,33 @@ function IncomePanel({
         .filter((block): block is string => Boolean(block)),
     ),
   ).sort();
+  const availableMonthlyYears = Array.from(
+    new Set(
+      approvedMonthlyPayments
+        .map((payment) => payment.periodKey?.slice(0, 4))
+        .filter((year): year is string => Boolean(year)),
+    ),
+  ).sort((a, b) => b.localeCompare(a));
   const availableMonthlyPeriods = Array.from(
     new Set(
       approvedMonthlyPayments
         .map((payment) => payment.periodKey)
-        .filter((period): period is string => Boolean(period)),
+        .filter(
+          (period): period is string =>
+            Boolean(period) &&
+            (monthlyYearFilter === "ALL" || period!.startsWith(`${monthlyYearFilter}-`)),
+        ),
     ),
   ).sort((a, b) => b.localeCompare(a));
   const filteredMonthlyPayments = approvedMonthlyPayments.filter((payment) => {
     if (
       monthlyBlockFilter !== "ALL" &&
       payment.blockCode !== monthlyBlockFilter
+    )
+      return false;
+    if (
+      monthlyYearFilter !== "ALL" &&
+      !payment.periodKey?.startsWith(`${monthlyYearFilter}-`)
     )
       return false;
     if (
@@ -2601,6 +3089,97 @@ function IncomePanel({
       (value) => value?.toLocaleLowerCase().includes(query),
     );
   });
+  const otherIncomes = otherIncomeResource.data ?? [];
+
+  function openEditOtherIncome(payment: Payment) {
+    setEditingOtherIncome(payment);
+    setEditIncomeFundId(String(payment.fundId ?? ""));
+    setEditIncomeSource(payment.incomeSource ?? "");
+    setEditIncomeAmount(formatNominalInput(payment.amountPaid));
+    setEditIncomeMethod(payment.paymentMethod);
+    setEditIncomeNotes(payment.notes ?? "");
+    setEditIncomeReason("");
+    setError(null);
+    editOtherIncomeDialog.current?.showModal();
+  }
+
+  function openVoidPayment(payment: Payment) {
+    setVoidingPayment(payment);
+    setVoidPaymentReason("");
+    setError(null);
+    voidPaymentDialog.current?.showModal();
+  }
+
+  async function submitEditOtherIncome(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingOtherIncome) return;
+    const numericAmount = parseNominalInput(editIncomeAmount);
+    if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0) {
+      setError("Nominal harus berupa bilangan bulat rupiah positif.");
+      return;
+    }
+    if (!editIncomeReason.trim()) {
+      setError("Alasan koreksi wajib diisi.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await api(`/api/bendahara/income/other/${editingOtherIncome.id}`, {
+        method: "PUT",
+        body: jsonBody({
+          fundId: Number(editIncomeFundId),
+          incomeSource: editIncomeSource.trim(),
+          amountPaid: numericAmount,
+          paymentMethod: editIncomeMethod,
+          notes: editIncomeNotes.trim() || null,
+          reason: editIncomeReason.trim(),
+        }),
+      });
+      editOtherIncomeDialog.current?.close();
+      setSuccess("Perubahan pemasukan berhasil disimpan dan tercatat di audit log.");
+      await Promise.all([otherIncomeResource.reload(), onFinanceChange()]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Pemasukan gagal diperbarui.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitVoidPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!voidingPayment) return;
+    if (!voidPaymentReason.trim()) {
+      setError("Alasan pembatalan wajib diisi.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await api(`/api/bendahara/payments/${voidingPayment.id}/void`, {
+        method: "POST",
+        body: jsonBody({ reason: voidPaymentReason.trim() }),
+      });
+      voidPaymentDialog.current?.close();
+      setSuccess(
+        voidingPayment.billId
+          ? "Pembayaran dibatalkan dan tagihan dikembalikan menjadi Belum lunas."
+          : "Pemasukan dibatalkan dan tetap tersimpan sebagai jejak audit.",
+      );
+      await Promise.all([
+        approvedMonthlyResource.reload(),
+        otherIncomeResource.reload(),
+        unpaidBillsResource.reload(),
+        onFinanceChange(),
+      ]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Pembayaran gagal dibatalkan.");
+    } finally {
+      setBusy(false);
+    }
+  }
   const filteredUnpaidBills = unpaidBills.filter((bill) => {
     if (
       cashBlockFilter !== "ALL" &&
@@ -2805,7 +3384,7 @@ function IncomePanel({
       setNotes("");
       setSuccess("Pemasukan berhasil dicatat dan masuk ke saldo resmi.");
       incomeDialog.current?.close();
-      await onFinanceChange();
+      await Promise.all([otherIncomeResource.reload(), onFinanceChange()]);
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "Pemasukan gagal dicatat.",
@@ -3418,6 +3997,7 @@ function IncomePanel({
                 </strong>
                 {(monthlySearchQuery ||
                   monthlyBlockFilter !== "ALL" ||
+                  monthlyYearFilter !== "ALL" ||
                   monthlyPeriodFilter !== "ALL") && (
                   <button
                     type="button"
@@ -3425,6 +4005,7 @@ function IncomePanel({
                     onClick={() => {
                       setMonthlySearchQuery("");
                       setMonthlyBlockFilter("ALL");
+                      setMonthlyYearFilter("ALL");
                       setMonthlyPeriodFilter("ALL");
                     }}
                   >
@@ -3469,6 +4050,23 @@ function IncomePanel({
                     ))}
                   </select>
                 )}
+                {availableMonthlyYears.length > 0 && (
+                  <select
+                    value={monthlyYearFilter}
+                    onChange={(event) => {
+                      setMonthlyYearFilter(event.target.value);
+                      setMonthlyPeriodFilter("ALL");
+                    }}
+                    aria-label="Filter tahun iuran"
+                  >
+                    <option value="ALL">Semua tahun</option>
+                    {availableMonthlyYears.map((year) => (
+                      <option value={year} key={year}>
+                        Tahun {year}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 {availableMonthlyPeriods.length > 1 && (
                   <select
                     value={monthlyPeriodFilter}
@@ -3477,10 +4075,10 @@ function IncomePanel({
                     }
                     aria-label="Filter periode iuran"
                   >
-                    <option value="ALL">Semua periode</option>
+                    <option value="ALL">Semua bulan</option>
                     {availableMonthlyPeriods.map((period) => (
                       <option value={period} key={period}>
-                        {period}
+                        {formatPeriodLabel(period)}
                       </option>
                     ))}
                   </select>
@@ -3517,6 +4115,18 @@ function IncomePanel({
                       {payment.paymentMethod === "TRANSFER" && (
                         <MonthlyPaymentProof payment={payment} />
                       )}
+                      {isMainTreasurer && (
+                        <div className="tx-row-actions">
+                          <button
+                            type="button"
+                            className="tx-action-btn tx-action-btn-danger"
+                            onClick={() => openVoidPayment(payment)}
+                            title="Batalkan pembayaran ini"
+                          >
+                            <Ban size={12} /> Batal
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </article>
                 ))}
@@ -3525,6 +4135,216 @@ function IncomePanel({
           </>
         )}
       </Card>
+
+      <Card>
+        <SectionTitle
+          title="Riwayat pemasukan lain"
+          description="Donasi, sponsor, atau kas non-tagihan (dapat dikoreksi atau dibatalkan dengan alasan)."
+          action={<span className="tiny-count">{otherIncomes.length} catatan</span>}
+        />
+        {otherIncomeResource.error && <Notice>{otherIncomeResource.error}</Notice>}
+        {otherIncomeResource.loading && !otherIncomeResource.data ? (
+          <LoadingState />
+        ) : otherIncomes.length === 0 ? (
+          <EmptyState
+            title="Belum ada pemasukan lain"
+            description="Donasi atau pemasukan non-tagihan yang dicatat akan muncul di sini."
+          />
+        ) : (
+          <div className="activity-list">
+            {otherIncomes.map((payment) => {
+              const isVoid = payment.status === "VOID";
+              return (
+                <article
+                  className={`activity-row${isVoid ? " expense-row-void" : ""}`}
+                  key={payment.id}
+                >
+                  <span className={`activity-icon ${isVoid ? "activity-rejected" : "activity-approved"}`}>
+                    {isVoid ? <Ban size={17} /> : <Check size={17} />}
+                  </span>
+                  <div className="activity-main">
+                    <strong>
+                      {payment.incomeSource ?? "Pemasukan lain"} · {payment.fundName}
+                    </strong>
+                    <span>
+                      {payment.paymentMethod === "CASH" ? "Tunai" : "Transfer"} ·{" "}
+                      {formatDate(payment.createdAt)}
+                      {payment.notes ? ` · ${payment.notes}` : ""}
+                    </span>
+                    {isVoid && payment.voidReason && (
+                      <small className="reject-note">Alasan batal: {payment.voidReason}</small>
+                    )}
+                  </div>
+                  <div className="activity-amount">
+                    <strong className={isVoid ? "tx-amount-void" : undefined}>
+                      {formatCurrency(payment.amountPaid)}
+                    </strong>
+                    <StatusBadge status={payment.status} />
+                    {!isVoid && (
+                      <div className="tx-row-actions">
+                        <button
+                          type="button"
+                          className="tx-action-btn"
+                          onClick={() => openEditOtherIncome(payment)}
+                        >
+                          <Pencil size={12} /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="tx-action-btn tx-action-btn-danger"
+                          onClick={() => openVoidPayment(payment)}
+                        >
+                          <Ban size={12} /> Batal
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      <dialog className="rbac-modal" ref={editOtherIncomeDialog} aria-labelledby="edit-other-income-title">
+        <div className="rbac-modal-head">
+          <div>
+            <h2 id="edit-other-income-title">Koreksi pemasukan lain</h2>
+            <p>Perubahan tercatat otomatis di audit log beserta alasan koreksi.</p>
+          </div>
+          <button
+            className="rbac-modal-close"
+            type="button"
+            aria-label="Tutup koreksi pemasukan"
+            onClick={() => editOtherIncomeDialog.current?.close()}
+            disabled={busy}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <form className="rbac-create-form" onSubmit={submitEditOtherIncome}>
+          {error && <Notice>{error}</Notice>}
+          <div className="rbac-create-grid">
+            <label className="field field-wide">
+              <span>Pos keuangan</span>
+              <select
+                value={editIncomeFundId}
+                onChange={(event) => setEditIncomeFundId(event.target.value)}
+                required
+              >
+                {(fundsResource.data ?? []).map((fund) => (
+                  <option key={fund.id} value={fund.id}>
+                    {fund.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field field-wide">
+              <span>Sumber pemasukan</span>
+              <input
+                maxLength={100}
+                value={editIncomeSource}
+                onChange={(event) => setEditIncomeSource(event.target.value)}
+                required
+              />
+            </label>
+            <label className="field">
+              <span>Nominal (Rp)</span>
+              <MoneyInput value={editIncomeAmount} onValueChange={setEditIncomeAmount} required />
+            </label>
+            <label className="field">
+              <span>Metode</span>
+              <select
+                value={editIncomeMethod}
+                onChange={(event) => setEditIncomeMethod(event.target.value as "TRANSFER" | "CASH")}
+              >
+                <option value="TRANSFER">Transfer</option>
+                <option value="CASH">Tunai</option>
+              </select>
+            </label>
+            <label className="field field-wide">
+              <span>Catatan <small>(opsional)</small></span>
+              <input
+                maxLength={255}
+                value={editIncomeNotes}
+                onChange={(event) => setEditIncomeNotes(event.target.value)}
+              />
+            </label>
+            <label className="field field-wide">
+              <span>Alasan koreksi <small>(wajib)</small></span>
+              <input
+                maxLength={500}
+                value={editIncomeReason}
+                onChange={(event) => setEditIncomeReason(event.target.value)}
+                placeholder="Contoh: Salah ketik nominal donasi"
+                required
+              />
+            </label>
+          </div>
+          <div className="form-actions">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => editOtherIncomeDialog.current?.close()}
+              disabled={busy}
+            >
+              Batal
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Menyimpan..." : "Simpan koreksi"}
+            </Button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog className="rbac-modal" ref={voidPaymentDialog} aria-labelledby="void-payment-title">
+        <div className="rbac-modal-head">
+          <div>
+            <h2 id="void-payment-title">Batalkan pembayaran</h2>
+            <p>
+              {voidingPayment?.billId
+                ? `Pembayaran ${voidingPayment.houseCode ?? "rumah"} (${formatCurrency(voidingPayment.amountPaid)}) akan ditandai Dibatalkan dan tagihannya kembali menjadi Belum lunas.`
+                : `Pemasukan "${voidingPayment?.incomeSource ?? ""}" (${formatCurrency(voidingPayment?.amountPaid ?? 0)}) akan ditandai Dibatalkan tanpa menghapus jejak audit.`}
+            </p>
+          </div>
+          <button
+            className="rbac-modal-close"
+            type="button"
+            aria-label="Tutup pembatalan pembayaran"
+            onClick={() => voidPaymentDialog.current?.close()}
+            disabled={busy}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <form className="rbac-create-form" onSubmit={submitVoidPayment}>
+          {error && <Notice>{error}</Notice>}
+          <label className="field field-wide">
+            <span>Alasan pembatalan <small>(wajib)</small></span>
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={voidPaymentReason}
+              onChange={(event) => setVoidPaymentReason(event.target.value)}
+              placeholder="Contoh: Salah pilih rumah saat pencatatan tunai"
+              required
+            />
+          </label>
+          <div className="form-actions">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => voidPaymentDialog.current?.close()}
+              disabled={busy}
+            >
+              Tutup
+            </Button>
+            <Button type="submit" variant="danger" disabled={busy}>
+              <Ban size={15} /> {busy ? "Membatalkan..." : "Konfirmasi batalkan"}
+            </Button>
+          </div>
+        </form>
+      </dialog>
     </div>
   );
 }

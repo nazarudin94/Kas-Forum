@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
-import { AlertCircle, CheckCircle2, Clock3, CircleDollarSign } from 'lucide-react'
+import { AlertCircle, Ban, CheckCircle2, Clock3, CircleDollarSign } from 'lucide-react'
 import { formatNominalInput } from '../lib/format'
 import type { BillStatus, PaymentStatus } from '../types'
 
@@ -11,6 +11,7 @@ const statusContent: Record<Status, { label: string; className: string; icon: ty
   PENDING: { label: 'Menunggu', className: 'status-amber', icon: Clock3 },
   UNPAID: { label: 'Belum lunas', className: 'status-red', icon: AlertCircle },
   REJECTED: { label: 'Ditolak', className: 'status-red', icon: AlertCircle },
+  VOID: { label: 'Dibatalkan', className: 'status-muted', icon: Ban },
 }
 
 export function StatusBadge({ status }: { status: Status }) {

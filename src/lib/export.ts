@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import type { Expense, FinanceSummary, HouseArrears, Payment, RondaSchedule, User } from '../types'
+import type { Expense, FinanceSummary, GeneralLedgerResponse, HouseArrears, Payment, RondaSchedule, User } from '../types'
 import { formatCurrency, formatDate } from './format'
 
 interface KasKitaPrintPlugin {
@@ -953,4 +953,155 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;')
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 4. UNDUH / CETAK BUKU KAS UMUM (MUTASI KRONOLOGIS)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function exportGeneralLedgerCsv(
+  ledger: GeneralLedgerResponse,
+  periodLabel: string,
+  fundLabel: string,
+): void {
+  const dateStr = new Date().toISOString().slice(0, 10)
+  const rows: (string | number)[][] = [
+    ['BUKU KAS UMUM (MUTASI KRONOLOGIS) KASKITA'],
+    ['Tanggal Unduh', formatDateIso(new Date())],
+    ['Periode', periodLabel],
+    ['Pos Keuangan', fundLabel],
+    [],
+    ['RINGKASAN'],
+    ['Saldo Awal', formatCurrency(ledger.openingBalance)],
+    ['Total Pemasukan (Kredit)', formatCurrency(ledger.totalCredit)],
+    ['Total Pengeluaran (Debit)', formatCurrency(ledger.totalDebit)],
+    ['Saldo Akhir', formatCurrency(ledger.closingBalance)],
+    [],
+    ['Tanggal', 'Pos Kas', 'Keterangan', 'Metode', 'Masuk (Kredit)', 'Keluar (Debit)', 'Saldo Berjalan'],
+    ...ledger.entries.map((entry) => [
+      formatDate(entry.txDate),
+      entry.fundName,
+      entry.description,
+      entry.method === 'CASH' ? 'Tunai' : entry.method === 'TRANSFER' ? 'Transfer' : 'Pengeluaran',
+      BigInt(entry.credit) > 0n ? formatCurrency(entry.credit) : '',
+      BigInt(entry.debit) > 0n ? formatCurrency(entry.debit) : '',
+      formatCurrency(entry.runningBalance),
+    ]),
+  ]
+
+  downloadCsv(`Buku_Kas_Umum_KasKita_${dateStr}.csv`, rows)
+}
+
+export function exportGeneralLedgerPrint(
+  ledger: GeneralLedgerResponse,
+  periodLabel: string,
+  fundLabel: string,
+): void {
+  const rowsHtml = ledger.entries.length === 0
+    ? `<tr><td colspan="7" class="text-center" style="color:#7b8f84;font-style:italic;">Tidak ada mutasi pada periode ini.</td></tr>`
+    : ledger.entries
+        .map(
+          (entry, index) => `
+          <tr>
+            <td class="text-center">${index + 1}</td>
+            <td>${escapeHtml(formatDate(entry.txDate))}</td>
+            <td>${escapeHtml(entry.fundName)}</td>
+            <td>${escapeHtml(entry.description)}<br><small style="color:#556b60;">${entry.method === 'CASH' ? 'Tunai' : entry.method === 'TRANSFER' ? 'Transfer' : 'Pengeluaran'}</small></td>
+            <td class="text-right" style="color:#19523c;">${BigInt(entry.credit) > 0n ? formatCurrency(entry.credit) : '—'}</td>
+            <td class="text-right" style="color:#8c382f;">${BigInt(entry.debit) > 0n ? formatCurrency(entry.debit) : '—'}</td>
+            <td class="text-right"><b>${formatCurrency(entry.runningBalance)}</b></td>
+          </tr>
+        `,
+        )
+        .join('')
+
+  const bodyHtml = `
+    <div class="doc-subtitle">Periode: ${escapeHtml(periodLabel)} · Pos: ${escapeHtml(fundLabel)}</div>
+    <div class="summary-boxes">
+      <div class="summary-box"><span>Saldo Awal</span><strong>${formatCurrency(ledger.openingBalance)}</strong></div>
+      <div class="summary-box"><span>Total Masuk</span><strong style="color:#19523c;">${formatCurrency(ledger.totalCredit)}</strong></div>
+      <div class="summary-box"><span>Total Keluar</span><strong style="color:#8c382f;">${formatCurrency(ledger.totalDebit)}</strong></div>
+      <div class="summary-box"><span>Saldo Akhir</span><strong style="color:#1f604b;">${formatCurrency(ledger.closingBalance)}</strong></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:32px;" class="text-center">No</th>
+          <th style="width:95px;">Tanggal</th>
+          <th style="width:115px;">Pos Kas</th>
+          <th>Keterangan</th>
+          <th style="width:105px;" class="text-right">Masuk</th>
+          <th style="width:105px;" class="text-right">Keluar</th>
+          <th style="width:115px;" class="text-right">Saldo</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  `
+
+  printHtmlDocument('Buku Kas Umum Kas Lingkungan', bodyHtml)
+}
+
+export function exportExpensesCsv(expenses: Expense[], periodLabel: string): void {
+  const dateStr = new Date().toISOString().slice(0, 10)
+  const approved = expenses.filter((exp) => exp.status === 'APPROVED')
+  const total = approved.reduce((sum, exp) => sum + BigInt(exp.amount), 0n)
+  const rows: (string | number)[][] = [
+    ['LAPORAN PENGELUARAN KAS KASKITA'],
+    ['Periode', periodLabel],
+    ['Tanggal Unduh', formatDateIso(new Date())],
+    ['Total Pengeluaran Disetujui', formatCurrency(total)],
+    [],
+    ['Tanggal', 'Pos Kas', 'Nama Pengeluaran', 'Keterangan', 'Nominal', 'Status', 'Alasan Batal'],
+    ...expenses.map((exp) => [
+      formatDate(exp.expenseDate),
+      exp.fundName,
+      exp.title,
+      exp.description ?? '—',
+      formatCurrency(exp.amount),
+      exp.status === 'VOID' ? 'Dibatalkan' : exp.status === 'APPROVED' ? 'Disetujui' : 'Menunggu',
+      exp.voidReason ?? '',
+    ]),
+  ]
+  downloadCsv(`Laporan_Pengeluaran_KasKita_${dateStr}.csv`, rows)
+}
+
+export function exportExpensesPrint(expenses: Expense[], periodLabel: string): void {
+  const approved = expenses.filter((exp) => exp.status === 'APPROVED')
+  const total = approved.reduce((sum, exp) => sum + BigInt(exp.amount), 0n)
+  const rowsHtml = expenses.length === 0
+    ? `<tr><td colspan="5" class="text-center" style="color:#7b8f84;font-style:italic;">Belum ada pengeluaran pada periode ini.</td></tr>`
+    : expenses
+        .map(
+          (exp, index) => `
+          <tr>
+            <td class="text-center">${index + 1}</td>
+            <td>${escapeHtml(formatDate(exp.expenseDate))}</td>
+            <td>${escapeHtml(exp.fundName)}</td>
+            <td><b>${escapeHtml(exp.title)}</b>${exp.description ? `<br><small style="color:#556b60;">${escapeHtml(exp.description)}</small>` : ''}${exp.status === 'VOID' ? `<br><small style="color:#8c382f;">Dibatalkan: ${escapeHtml(exp.voidReason ?? '—')}</small>` : ''}</td>
+            <td class="text-right" style="${exp.status === 'VOID' ? 'text-decoration:line-through;color:#888;' : ''}"><b>${formatCurrency(exp.amount)}</b></td>
+          </tr>
+        `,
+        )
+        .join('')
+  const bodyHtml = `
+    <div class="doc-subtitle">Periode: ${escapeHtml(periodLabel)}</div>
+    <div class="summary-boxes">
+      <div class="summary-box"><span>Jumlah Transaksi Aktif</span><strong>${approved.length}</strong></div>
+      <div class="summary-box"><span>Total Pengeluaran Disetujui</span><strong style="color:#8c382f;">${formatCurrency(total)}</strong></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:35px;" class="text-center">No</th>
+          <th style="width:105px;">Tanggal</th>
+          <th style="width:130px;">Pos Kas</th>
+          <th>Keperluan / Keterangan</th>
+          <th style="width:120px;" class="text-right">Nominal</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  `
+  printHtmlDocument('Laporan Pengeluaran Kas Lingkungan', bodyHtml)
 }

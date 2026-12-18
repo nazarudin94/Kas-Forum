@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Banknote,
   Bell,
+  BookOpen,
   BookOpenCheck,
   Boxes,
   CalendarCheck,
@@ -15,6 +16,7 @@ import {
   KeyRound,
   Leaf,
   LogOut,
+  Megaphone,
   Printer,
   ReceiptText,
   ShieldCheck,
@@ -26,6 +28,7 @@ import type { LucideIcon } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { Button, Card, LoadingState, Notice, SectionTitle } from '../components/UI'
+import { NotificationBell } from '../components/NotificationBell'
 import { api } from '../lib/api'
 import { canExportDocuments, exportFinancialReportCsv, exportFinancialReportPrint } from '../lib/export'
 import { formatCurrency } from '../lib/format'
@@ -39,6 +42,9 @@ import {
   WargaWorkspace,
 } from './dashboard/WorkspacePanels'
 import { PengurusPanel } from './dashboard/PengurusPanel'
+import { AnnouncementsHighlightCard, AnnouncementsPanel } from './dashboard/AnnouncementsPanel'
+import { FinancialTrendsCard } from './dashboard/FinancialTrendsCard'
+import { GeneralLedgerPanel } from './dashboard/GeneralLedgerPanel'
 import { RbacManagementPanel } from './dashboard/RbacManagementPanel'
 
 type DashboardTab =
@@ -49,9 +55,11 @@ type DashboardTab =
   | 'review'
   | 'funds'
   | 'income'
+  | 'ledger'
   | 'arrears'
   | 'verification'
   | 'ronda'
+  | 'announcements'
   | 'pengurus'
   | 'rbac'
   | 'role_menu'
@@ -70,6 +78,8 @@ const roleDetails: Partial<Record<UserRole, { label: string; subtitle: string; n
       { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
       { id: 'bills', label: 'Tagihan saya', icon: ReceiptText },
       { id: 'expenses', label: 'Pengeluaran', icon: ClipboardList },
+      { id: 'ledger', label: 'Buku Kas Umum', icon: BookOpen },
+      { id: 'announcements', label: 'Pengumuman', icon: Megaphone },
       { id: 'profile', label: 'Profil saya', icon: UserRound },
       { id: 'pengurus', label: 'Pengurus', icon: UsersRound },
     ],
@@ -83,7 +93,9 @@ const roleDetails: Partial<Record<UserRole, { label: string; subtitle: string; n
       { id: 'funds', label: 'Pos & tagihan', icon: Boxes },
       { id: 'expenses', label: 'Pengeluaran', icon: ClipboardList },
       { id: 'income', label: 'Pemasukan', icon: HandCoins },
+      { id: 'ledger', label: 'Buku Kas Umum', icon: BookOpen },
       { id: 'ronda', label: 'Jadwal Ronda', icon: CalendarCheck },
+      { id: 'announcements', label: 'Pengumuman', icon: Megaphone },
     ],
   },
   KETUA: {
@@ -93,7 +105,9 @@ const roleDetails: Partial<Record<UserRole, { label: string; subtitle: string; n
       { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
       { id: 'arrears', label: 'Rekap rumah', icon: UsersRound },
       { id: 'expenses', label: 'Pengeluaran', icon: ClipboardList },
+      { id: 'ledger', label: 'Buku Kas Umum', icon: BookOpen },
       { id: 'ronda', label: 'Jadwal Ronda', icon: CalendarCheck },
+      { id: 'announcements', label: 'Pengumuman', icon: Megaphone },
       { id: 'verification', label: 'Log verifikasi', icon: BookOpenCheck },
     ],
   },
@@ -104,7 +118,9 @@ const roleDetails: Partial<Record<UserRole, { label: string; subtitle: string; n
       { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
       { id: 'arrears', label: 'Administrasi warga', icon: UsersRound },
       { id: 'ronda', label: 'Jadwal Ronda', icon: CalendarCheck },
+      { id: 'announcements', label: 'Pengumuman', icon: Megaphone },
       { id: 'expenses', label: 'Pengeluaran', icon: ClipboardList },
+      { id: 'ledger', label: 'Buku Kas Umum', icon: BookOpen },
     ],
   },
   ADMIN: {
@@ -125,9 +141,11 @@ const menuIcons: Record<DashboardTab, LucideIcon> = {
   review: FileCheck2,
   funds: Boxes,
   income: HandCoins,
+  ledger: BookOpen,
   arrears: UsersRound,
   verification: BookOpenCheck,
   ronda: CalendarCheck,
+  announcements: Megaphone,
   pengurus: UsersRound,
   rbac: KeyRound,
   role_menu: ShieldCheck,
@@ -273,9 +291,13 @@ function FundHighlights({ summary, onlyActive = false }: { summary: FinanceSumma
 function DashboardOverview({
   role,
   summary,
+  canViewAnnouncements,
+  onOpenAnnouncements,
 }: {
   role: UserRole
   summary: FinanceSummary
+  canViewAnnouncements: boolean
+  onOpenAnnouncements: () => void
 }) {
   const description = role === 'WARGA'
     ? 'Informasi kas yang sudah diverifikasi bendahara.'
@@ -292,7 +314,11 @@ function DashboardOverview({
           <p>{description}</p>
         </div>
       </div>
+      {canViewAnnouncements && (
+        <AnnouncementsHighlightCard onOpenAll={onOpenAnnouncements} />
+      )}
       {role === 'WARGA' && <WargaRondaInfoCard />}
+      <FinancialTrendsCard />
       <FundHighlights summary={summary} onlyActive={role === 'WARGA'} />
       {(role === 'KETUA' || role === 'SEKRETARIS') && <KetuaWorkspace tab="overview" />}
     </div>
@@ -319,6 +345,7 @@ export function DashboardPage() {
   const canViewReview = Boolean(user?.menus.some((menu) => menu.key === 'review' && menu.canView))
   const canViewBills = Boolean(user?.menus.some((menu) => menu.key === 'bills' && menu.canView))
   const canViewArrears = Boolean(user?.menus.some((menu) => menu.key === 'arrears' && menu.canView))
+  const canViewAnnouncements = Boolean(user?.menus.some((menu) => menu.key === 'announcements' && menu.canView))
   const isCustomRole = !roleDetails[role]
   const configuredNav = details.nav.flatMap((item) => {
     const menu = user?.menus.find((entry) => entry.key === item.id && entry.canView)
@@ -456,6 +483,16 @@ export function DashboardPage() {
         </a>
         <div className="header-right">
           <span className="secure-label"><ShieldCheck size={15} /> Data terlindungi</span>
+          <NotificationBell
+            onNavigateTab={(tab) => {
+              if (
+                isDashboardTab(tab) &&
+                visibleNav.some((item) => item.id === tab)
+              ) {
+                handleTabChange(tab)
+              }
+            }}
+          />
           <span className="account-chip">
             <span className="account-avatar">{user?.fullName.charAt(0).toUpperCase() ?? 'K'}</span>
             <span className="account-name">{user?.fullName}</span>
@@ -528,29 +565,38 @@ export function DashboardPage() {
           )}
           {role !== 'ADMIN' && summaryError && <Notice>{summaryError}</Notice>}
           {role === 'SEKRETARIS' && pendingDigitalDocumentsError && <Notice>{pendingDigitalDocumentsError}</Notice>}
-          {canViewOverview && activeTab !== 'profile' && summaryLoading && !summary && (
+          {canViewOverview && activeTab !== 'profile' && activeTab !== 'announcements' && activeTab !== 'ledger' && summaryLoading && !summary && (
             <LoadingState label="Memuat ringkasan kas..." />
           )}
           {canViewOverview &&
             activeTab !== 'profile' &&
+            activeTab !== 'announcements' &&
+            activeTab !== 'ledger' &&
             !(role === 'WARGA' && activeTab === 'pengurus') &&
             summary && <SummaryCards summary={summary} role={role} />}
 
           {canViewOverview && summary && activeTab === 'overview' && (
-            <DashboardOverview role={role} summary={summary} />
+            <DashboardOverview
+              role={role}
+              summary={summary}
+              canViewAnnouncements={canViewAnnouncements}
+              onOpenAnnouncements={() => handleTabChange('announcements')}
+            />
           )}
-          {role === 'WARGA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
+          {role === 'WARGA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'announcements' && activeTab !== 'ledger' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
             <WargaWorkspace tab={activeTab} onFinanceChange={refreshFinance} />
           )}
           {activeTab === 'pengurus' && <PengurusPanel />}
+          {activeTab === 'announcements' && <AnnouncementsPanel />}
+          {activeTab === 'ledger' && <GeneralLedgerPanel />}
           {activeTab === 'ronda' && <RondaPanel readonly={role === 'WARGA'} />}
-          {role === 'BENDAHARA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
+          {role === 'BENDAHARA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'announcements' && activeTab !== 'ledger' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
             <BendaharaWorkspace tab={activeTab} onFinanceChange={refreshFinance} />
           )}
-          {role === 'KETUA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
+          {role === 'KETUA' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'announcements' && activeTab !== 'ledger' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
             <KetuaWorkspace tab={activeTab} />
           )}
-          {role === 'SEKRETARIS' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
+          {role === 'SEKRETARIS' && activeTab !== 'overview' && activeTab !== 'ronda' && activeTab !== 'announcements' && activeTab !== 'ledger' && activeTab !== 'pengurus' && activeTab !== 'rbac' && activeTab !== 'role_menu' && (
             <KetuaWorkspace
               tab={activeTab}
               onResidentDocumentReviewed={reloadPendingDigitalDocuments}

@@ -97,6 +97,63 @@ function pengurusPayload(body: Record<string, unknown>) {
   }
 }
 
+function announcementPayload(body: Record<string, unknown>) {
+  const title = typeof body.title === 'string' ? body.title.trim() : ''
+  if (!title) throw new Error('Judul pengumuman wajib diisi.')
+  if (title.length > 120) throw new Error('Judul pengumuman maksimal 120 karakter.')
+
+  const content = typeof body.content === 'string' ? body.content.trim() : ''
+  if (!content) throw new Error('Isi pengumuman wajib diisi.')
+  if (content.length > 2000) throw new Error('Isi pengumuman maksimal 2000 karakter.')
+
+  const rawCategory = typeof body.category === 'string' ? body.category : 'INFO'
+  const category = ['INFO', 'KEGIATAN', 'PENTING', 'RAPAT'].includes(rawCategory)
+    ? rawCategory
+    : 'INFO'
+
+  const rawExpiresAt = typeof body.expiresAt === 'string' ? body.expiresAt.trim() : ''
+  if (rawExpiresAt && !/^\d{4}-\d{2}-\d{2}$/.test(rawExpiresAt)) {
+    throw new Error('Format tanggal berakhir tidak valid.')
+  }
+
+  return {
+    title,
+    content,
+    category,
+    is_pinned: Boolean(body.isPinned),
+    is_active: body.isActive === undefined ? true : Boolean(body.isActive),
+    expires_at: rawExpiresAt || null,
+  }
+}
+
+function mapAnnouncement(row: Row) {
+  return {
+    id: num(row.id),
+    title: str(row.title),
+    content: str(row.content),
+    category: (optStr(row.category) ?? 'INFO') as 'INFO' | 'KEGIATAN' | 'PENTING' | 'RAPAT',
+    isPinned: Boolean(row.is_pinned),
+    isActive: Boolean(row.is_active),
+    expiresAt: optStr(row.expires_at),
+    authorName: optStr(row.author_name),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+  }
+}
+
+function mapNotification(row: Row) {
+  return {
+    id: num(row.id),
+    title: str(row.title),
+    body: str(row.body),
+    category: (optStr(row.category) ?? 'INFO') as 'PAYMENT' | 'ANNOUNCEMENT' | 'DOCUMENT' | 'SYSTEM' | 'INFO',
+    targetTab: optStr(row.target_tab),
+    isRead: Boolean(row.is_read),
+    readAt: optStr(row.read_at),
+    createdAt: str(row.created_at),
+  }
+}
+
 function currentJakartaPeriod(): string {
   const parts = new Intl.DateTimeFormat('en', {
     timeZone: 'Asia/Jakarta',
@@ -140,6 +197,8 @@ function mapExpense(row: Row) {
     expenseDate: str(row.expense_date),
     proofUrl: optStr(row.proof_url),
     status: str(row.status),
+    voidReason: optStr(row.void_reason),
+    voidedAt: optStr(row.voided_at),
     createdAt: str(row.created_at),
   }
 }
@@ -193,6 +252,8 @@ function mapPayment(row: Row) {
     notes: optStr(row.notes),
     status: str(row.status),
     rejectReason: optStr(row.reject_reason),
+    voidReason: optStr(row.void_reason),
+    voidedAt: optStr(row.voided_at),
     createdAt: optStr(row.created_at) ?? undefined,
     submittedBy: optStr(usersRel?.full_name) ?? undefined,
     verifiedAt: optStr(row.verified_at),
@@ -277,6 +338,71 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       .single())
     if (!result) throw new Error('Data pengurus tidak ditemukan untuk dihapus.')
     return { message: 'Data pengurus berhasil dihapus.' } as T
+  }
+
+  if (path === '/api/announcements' && method === 'GET') {
+    const rows = unwrapRows(await supabase
+      .from('announcements')
+      .select('id, title, content, category, is_pinned, is_active, expires_at, author_name, created_at, updated_at')
+      .order('is_pinned', { ascending: false })
+      .order('created_at', { ascending: false }))
+    return rows.map((row) => mapAnnouncement(row as Row)) as T
+  }
+
+  if (path === '/api/announcements' && method === 'POST') {
+    const result = unwrap(await supabase
+      .from('announcements')
+      .insert(announcementPayload(body))
+      .select('id')
+      .single())
+    if (!result) throw new Error('Supabase tidak mengembalikan pengumuman yang dibuat.')
+    return { id: Number(result.id), message: 'Pengumuman berhasil diterbitkan.' } as T
+  }
+
+  const announcementMatch = path.match(/^\/api\/announcements\/(\d+)$/)
+  if (announcementMatch && method === 'PUT') {
+    const result = unwrap(await supabase
+      .from('announcements')
+      .update({ ...announcementPayload(body), updated_at: new Date().toISOString() })
+      .eq('id', Number(announcementMatch[1]))
+      .select('id')
+      .single())
+    if (!result) throw new Error('Supabase tidak mengembalikan pengumuman yang diperbarui.')
+    return { id: Number(result.id), message: 'Pengumuman berhasil diperbarui.' } as T
+  }
+
+  if (announcementMatch && method === 'DELETE') {
+    const result = unwrap(await supabase
+      .from('announcements')
+      .delete()
+      .eq('id', Number(announcementMatch[1]))
+      .select('id')
+      .single())
+    if (!result) throw new Error('Pengumuman tidak ditemukan untuk dihapus.')
+    return { message: 'Pengumuman berhasil dihapus.' } as T
+  }
+
+  if (path === '/api/notifications' && method === 'GET') {
+    const rows = unwrapRows(await supabase
+      .from('notifications')
+      .select('id, title, body, category, target_tab, is_read, read_at, created_at')
+      .order('created_at', { ascending: false })
+      .limit(40))
+    return rows.map((row) => mapNotification(row as Row)) as T
+  }
+
+  if (path === '/api/notifications/read-all' && method === 'POST') {
+    const updatedCount = unwrap(await supabase.rpc('mark_all_notifications_read'))
+    return { updatedCount: Number(updatedCount ?? 0) } as T
+  }
+
+  const notificationReadMatch = path.match(/^\/api\/notifications\/(\d+)\/read$/)
+  if (notificationReadMatch && method === 'POST') {
+    unwrap(await supabase
+      .from('notifications')
+      .update({ is_read: true, read_at: new Date().toISOString() })
+      .eq('id', Number(notificationReadMatch[1])))
+    return { message: 'Notifikasi ditandai dibaca.' } as T
   }
 
   const tenantAccountsMatch = path.match(/^\/api\/sekretaris\/houses\/(\d+)\/tenants$/)
@@ -648,10 +774,32 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     return { createdCount } as T
   }
 
+  const trendsMatch = path.match(/^\/api\/finance\/trends(?:\?months=(\d+))?$/)
+  if (trendsMatch && method === 'GET') {
+    const months = trendsMatch[1] ? Number(trendsMatch[1]) : 12
+    return unwrap(await supabase.rpc('get_financial_trends', {
+      requested_months: months,
+    })) as T
+  }
+
+  if (path.startsWith('/api/finance/ledger') && method === 'GET') {
+    const queryIndex = path.indexOf('?')
+    const params = new URLSearchParams(queryIndex >= 0 ? path.slice(queryIndex + 1) : '')
+    const startDate = params.get('startDate')?.trim() || null
+    const endDate = params.get('endDate')?.trim() || null
+    const rawFundId = params.get('fundId')?.trim() || ''
+    const fundId = rawFundId && /^\d+$/.test(rawFundId) ? Number(rawFundId) : null
+    return unwrap(await supabase.rpc('get_general_ledger', {
+      requested_start_date: startDate,
+      requested_end_date: endDate,
+      requested_fund_id: fundId,
+    })) as T
+  }
+
   if (path === '/api/bendahara/expenses' && method === 'GET') {
     const rows = unwrapRows(await supabase
       .from('expenses')
-      .select('id, fund_id, title, description, amount, expense_date, proof_url, status, created_at, finance_funds(name)')
+      .select('id, fund_id, title, description, amount, expense_date, proof_url, status, void_reason, voided_at, created_at, finance_funds(name)')
       .order('expense_date', { ascending: false }))
     return rows.map((row) => mapExpense(row as Row)) as T
   }
@@ -666,6 +814,63 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       requested_proof_url: String(body.proofUrl ?? ''),
     }))
     return { id, status: 'APPROVED' } as T
+  }
+
+  const expenseVoidMatch = path.match(/^\/api\/bendahara\/expenses\/(\d+)\/void$/)
+  if (expenseVoidMatch && method === 'POST') {
+    unwrap(await supabase.rpc('void_expense', {
+      requested_expense_id: Number(expenseVoidMatch[1]),
+      requested_reason: String(body.reason ?? ''),
+    }))
+    return { message: 'Pengeluaran berhasil dibatalkan.' } as T
+  }
+
+  const expenseItemMatch = path.match(/^\/api\/bendahara\/expenses\/(\d+)$/)
+  if (expenseItemMatch && method === 'PUT') {
+    unwrap(await supabase.rpc('update_expense', {
+      requested_expense_id: Number(expenseItemMatch[1]),
+      requested_fund_id: Number(body.fundId),
+      requested_title: String(body.title ?? ''),
+      requested_amount: Number(body.amount),
+      requested_date: String(body.expenseDate ?? ''),
+      requested_description: body.description ? String(body.description) : null,
+      requested_proof_url: body.proofUrl === undefined ? null : String(body.proofUrl ?? ''),
+      requested_reason: String(body.reason ?? ''),
+    }))
+    return { message: 'Pengeluaran berhasil diperbarui.' } as T
+  }
+
+  if (path === '/api/bendahara/income/other' && method === 'GET') {
+    const rows = unwrapRows(await supabase
+      .from('payments')
+      .select('id, bill_id, house_id, fund_id, income_source, amount_paid, payment_method, notes, status, void_reason, voided_at, created_at, verified_at, treasury_received_at, finance_funds(name), users!payments_verified_by_fkey(full_name)')
+      .is('bill_id', null)
+      .in('status', ['APPROVED', 'VOID'])
+      .order('created_at', { ascending: false }))
+    return rows.map((row) => mapPayment(row as Row)) as T
+  }
+
+  const otherIncomeItemMatch = path.match(/^\/api\/bendahara\/income\/other\/(\d+)$/)
+  if (otherIncomeItemMatch && method === 'PUT') {
+    unwrap(await supabase.rpc('update_other_income', {
+      requested_payment_id: Number(otherIncomeItemMatch[1]),
+      requested_fund_id: Number(body.fundId),
+      requested_source: String(body.incomeSource ?? ''),
+      requested_amount: Number(body.amountPaid),
+      requested_method: String(body.paymentMethod ?? 'TRANSFER'),
+      requested_notes: body.notes ? String(body.notes) : null,
+      requested_reason: String(body.reason ?? ''),
+    }))
+    return { message: 'Pemasukan berhasil diperbarui.' } as T
+  }
+
+  const paymentVoidMatch = path.match(/^\/api\/bendahara\/payments\/(\d+)\/void$/)
+  if (paymentVoidMatch && method === 'POST') {
+    unwrap(await supabase.rpc('void_payment', {
+      requested_payment_id: Number(paymentVoidMatch[1]),
+      requested_reason: String(body.reason ?? ''),
+    }))
+    return { message: 'Pembayaran berhasil dibatalkan.' } as T
   }
 
   if (path === '/api/bendahara/income' && method === 'POST') {
