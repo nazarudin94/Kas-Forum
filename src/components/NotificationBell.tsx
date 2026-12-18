@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Bell,
+  BellOff,
+  BellRing,
   CheckCheck,
   FileText,
   Info,
@@ -10,6 +12,12 @@ import {
 import { useResource } from '../hooks/useResource'
 import { api } from '../lib/api'
 import { formatDate } from '../lib/format'
+import {
+  disableWebPush,
+  enableWebPush,
+  getWebPushState,
+  type WebPushState,
+} from '../lib/push'
 import type { AppNotification, NotificationCategory } from '../types'
 
 const EMPTY_NOTIFICATIONS: AppNotification[] = []
@@ -44,6 +52,8 @@ export function NotificationBell({
   const reloadNotifications = resource.reload
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [pushBusy, setPushBusy] = useState(false)
+  const [pushState, setPushState] = useState<WebPushState>('unsupported')
   const [actionError, setActionError] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -93,7 +103,42 @@ export function NotificationBell({
     setOpen(nextOpen)
     setActionError(null)
     if (nextOpen) {
-      await reloadNotifications()
+      await Promise.all([
+        reloadNotifications(),
+        getWebPushState()
+          .then((state) => setPushState(state))
+          .catch(() => setPushState('unsupported')),
+      ])
+    }
+  }
+
+  async function handleEnablePush() {
+    setPushBusy(true)
+    setActionError(null)
+    try {
+      const nextState = await enableWebPush()
+      setPushState(nextState)
+    } catch (reason) {
+      setActionError(
+        reason instanceof Error ? reason.message : 'Gagal mengaktifkan notifikasi HP.',
+      )
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
+  async function handleDisablePush() {
+    setPushBusy(true)
+    setActionError(null)
+    try {
+      const nextState = await disableWebPush()
+      setPushState(nextState)
+    } catch (reason) {
+      setActionError(
+        reason instanceof Error ? reason.message : 'Gagal mematikan notifikasi HP.',
+      )
+    } finally {
+      setPushBusy(false)
     }
   }
 
@@ -169,6 +214,48 @@ export function NotificationBell({
               </button>
             )}
           </div>
+
+          {pushState !== 'unsupported' && (
+            <div className="notif-push-bar">
+              {pushState === 'enabled' ? (
+                <>
+                  <span className="notif-push-status">
+                    <BellRing size={13} /> Notif HP aktif
+                  </span>
+                  <button
+                    type="button"
+                    className="notif-push-btn notif-push-btn-off"
+                    onClick={() => void handleDisablePush()}
+                    disabled={pushBusy}
+                  >
+                    <BellOff size={12} /> {pushBusy ? 'Memproses...' : 'Matikan'}
+                  </button>
+                </>
+              ) : pushState === 'disabled' ? (
+                <>
+                  <span className="notif-push-note">
+                    Terima notif di layar kunci HP
+                  </span>
+                  <button
+                    type="button"
+                    className="notif-push-btn"
+                    onClick={() => void handleEnablePush()}
+                    disabled={pushBusy}
+                  >
+                    <BellRing size={12} /> {pushBusy ? 'Mengaktifkan...' : 'Aktifkan notif HP'}
+                  </button>
+                </>
+              ) : pushState === 'denied' ? (
+                <p className="notif-push-note">
+                  Izin notifikasi browser diblokir. Aktifkan di pengaturan situs.
+                </p>
+              ) : (
+                <p className="notif-push-note">
+                  Push belum dikonfigurasi (VITE_VAPID_PUBLIC_KEY).
+                </p>
+              )}
+            </div>
+          )}
 
           {actionError && <p className="notif-error">{actionError}</p>}
 

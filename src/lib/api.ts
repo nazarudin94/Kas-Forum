@@ -417,6 +417,46 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     return { updatedCount: Number(updatedCount ?? 0) } as T
   }
 
+  if (path === '/api/push/subscribe' && method === 'POST') {
+    const { data: userData, error: userError } = await supabase.auth.getUser()
+    if (userError) throw toError(userError)
+    const userId = userData.user?.id
+    if (!userId) throw new Error('Sesi pengguna tidak ditemukan.')
+
+    const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : ''
+    const p256dh = typeof body.p256dh === 'string' ? body.p256dh.trim() : ''
+    const auth = typeof body.auth === 'string' ? body.auth.trim() : ''
+    if (!endpoint || !p256dh || !auth) {
+      throw new Error('Data langganan push tidak lengkap.')
+    }
+
+    unwrap(await supabase
+      .from('push_subscriptions')
+      .upsert(
+        {
+          user_id: userId,
+          endpoint,
+          p256dh,
+          auth,
+          user_agent: typeof body.userAgent === 'string' ? body.userAgent.slice(0, 240) : null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'endpoint' },
+      ))
+    return { message: 'Notifikasi HP berhasil diaktifkan.' } as T
+  }
+
+  if (path === '/api/push/subscribe' && method === 'DELETE') {
+    const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : ''
+    if (!endpoint) throw new Error('Endpoint langganan push tidak ditemukan.')
+
+    unwrap(await supabase
+      .from('push_subscriptions')
+      .delete()
+      .eq('endpoint', endpoint))
+    return { message: 'Notifikasi HP berhasil dimatikan.' } as T
+  }
+
   const notificationReadMatch = path.match(/^\/api\/notifications\/(\d+)\/read$/)
   if (notificationReadMatch && method === 'POST') {
     unwrap(await supabase

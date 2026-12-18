@@ -5,6 +5,8 @@ import { useResource } from '../../hooks/useResource'
 import { formatCurrency } from '../../lib/format'
 import type { FinancialTrends } from '../../types'
 
+const EMPTY_MONTHLY: FinancialTrends['monthly'] = []
+
 const SHORT_MONTH_FMT = new Intl.DateTimeFormat('id-ID', {
   timeZone: 'UTC',
   month: 'short',
@@ -34,7 +36,7 @@ export function FinancialTrendsCard() {
   const [rangeMonths, setRangeMonths] = useState<6 | 12>(6)
   const resource = useResource<FinancialTrends>(`/api/finance/trends?months=${rangeMonths}`)
 
-  const monthly = resource.data?.monthly ?? []
+  const monthly = resource.data?.monthly ?? EMPTY_MONTHLY
   const compliance = resource.data?.compliance
 
   const maxValue = useMemo(() => {
