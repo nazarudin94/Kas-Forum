@@ -3,7 +3,7 @@
   <rect x="0" y="0" width="600" height="108" rx="28" fill="#17392f" />
   <rect x="0" y="64" width="600" height="44" fill="#17392f" />
   <text x="300" y="54" text-anchor="middle" font-family="Arial, sans-serif" font-size="34" font-weight="700" fill="#ffffff">QRIS DEMO</text>
-  <text x="300" y="88" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="600" fill="#bce58a">KAS KITA &middot; LINGKUNGAN SIMULASI</text>
+  <text x="300" y="88" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="600" fill="#bce58a">KAS KITA &#183; LINGKUNGAN SIMULASI</text>
 
   <text x="300" y="154" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" font-weight="700" fill="#1f372b">Kas Blok Demo (Dummy)</text>
   <text x="300" y="182" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" fill="#5e7266">NMID: ID000000000000000 (CONTOH)</text>
@@ -56,5 +56,5 @@
   <text x="300" y="658" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#9e3f34">JANGAN LAKUKAN TRANSFER</text>
   <text x="300" y="686" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" fill="#7a423a">Gambar ini hanya simulasi untuk pengujian aplikasi KasKita.</text>
 
-  <text x="300" y="750" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#7c8e83">KasKita v1 &middot; Mode Demo</text>
+  <text x="300" y="750" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#7c8e83">KasKita v1 &#183; Mode Demo</text>
 </svg>
