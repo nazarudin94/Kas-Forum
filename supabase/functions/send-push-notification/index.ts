@@ -287,19 +287,16 @@ Deno.serve(async (request) => {
               body: JSON.stringify({
                 message: {
                   token: sub.fcm_token,
-                  notification: { title, body },
                   data: {
+                    title,
+                    body,
                     tag,
                     url,
-                    unreadCount: validUnreadCount ? String(validUnreadCount) : '0',
+                    channelId: 'kaskita_notifications_v2',
+                    unreadCount: validUnreadCount ? String(validUnreadCount) : '1',
                   },
                   android: {
                     priority: 'HIGH',
-                    notification: {
-                      channel_id: 'kaskita_default',
-                      tag,
-                      notification_count: validUnreadCount,
-                    },
                   },
                 },
               }),
