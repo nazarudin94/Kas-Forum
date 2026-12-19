@@ -58,10 +58,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loadUser = useCallback(async () => {
     const supabase = getSupabase()
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+    if (sessionError) throw sessionError
+    if (!sessionData.session) {
+      setUser(null)
+      setStartupError(null)
+      return null
+    }
+
     const { data: authData, error: authError } = await supabase.auth.getUser()
-    if (authError) throw authError
+    if (authError) {
+      if (
+        authError.name === 'AuthSessionMissingError'
+        || authError.message.toLowerCase().includes('auth session missing')
+      ) {
+        setUser(null)
+        setStartupError(null)
+        return null
+      }
+      throw authError
+    }
     if (!authData.user) {
       setUser(null)
+      setStartupError(null)
       return null
     }
 
@@ -170,6 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
         setUser(null)
+        setStartupError(null)
         return
       }
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
