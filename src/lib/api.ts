@@ -423,6 +423,30 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     const userId = userData.user?.id
     if (!userId) throw new Error('Sesi pengguna tidak ditemukan.')
 
+    const platform = body.platform === 'fcm' ? 'fcm' : 'web'
+    const userAgent = typeof body.userAgent === 'string' ? body.userAgent.slice(0, 240) : null
+
+    if (platform === 'fcm') {
+      const fcmToken = typeof body.fcmToken === 'string' ? body.fcmToken.trim() : ''
+      if (!fcmToken) throw new Error('Token FCM tidak ditemukan.')
+      unwrap(await supabase
+        .from('push_subscriptions')
+        .upsert(
+          {
+            user_id: userId,
+            platform: 'fcm',
+            endpoint: `fcm:${fcmToken}`,
+            fcm_token: fcmToken,
+            p256dh: null,
+            auth: null,
+            user_agent: userAgent,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'endpoint' },
+        ))
+      return { message: 'Notifikasi HP berhasil diaktifkan.' } as T
+    }
+
     const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : ''
     const p256dh = typeof body.p256dh === 'string' ? body.p256dh.trim() : ''
     const auth = typeof body.auth === 'string' ? body.auth.trim() : ''
@@ -435,10 +459,12 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       .upsert(
         {
           user_id: userId,
+          platform: 'web',
           endpoint,
+          fcm_token: null,
           p256dh,
           auth,
-          user_agent: typeof body.userAgent === 'string' ? body.userAgent.slice(0, 240) : null,
+          user_agent: userAgent,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'endpoint' },
