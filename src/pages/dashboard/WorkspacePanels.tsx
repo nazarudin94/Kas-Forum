@@ -86,7 +86,7 @@ import type {
   WargaProfile,
 } from "../../types";
 
-const qrisImage = "/qris.jpeg";
+const qrisImage = import.meta.env.VITE_QRIS_IMAGE_URL?.trim() || "/qris.jpeg";
 const jakartaDateFormatter = new Intl.DateTimeFormat("en", {
   timeZone: "Asia/Jakarta",
   year: "numeric",

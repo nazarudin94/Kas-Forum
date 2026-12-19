@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="780" viewBox="0 0 600 780">
+  <rect width="600" height="780" rx="28" fill="#ffffff" stroke="#d5e2d7" stroke-width="4" />
+  <rect x="0" y="0" width="600" height="108" rx="28" fill="#17392f" />
+  <rect x="0" y="64" width="600" height="44" fill="#17392f" />
+  <text x="300" y="54" text-anchor="middle" font-family="Arial, sans-serif" font-size="34" font-weight="700" fill="#ffffff">QRIS DEMO</text>
+  <text x="300" y="88" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="600" fill="#bce58a">KAS KITA &middot; LINGKUNGAN SIMULASI</text>
+
+  <text x="300" y="154" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" font-weight="700" fill="#1f372b">Kas Blok Demo (Dummy)</text>
+  <text x="300" y="182" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" fill="#5e7266">NMID: ID000000000000000 (CONTOH)</text>
+
+  <!-- Area QR tiruan (bukan kode pembayaran asli) -->
+  <rect x="110" y="210" width="380" height="380" rx="18" fill="#f4f8f4" stroke="#b9cebd" stroke-width="3" stroke-dasharray="10 8" />
+
+  <!-- Corner finder kiri atas -->
+  <rect x="142" y="242" width="90" height="90" rx="8" fill="#17392f" />
+  <rect x="156" y="256" width="62" height="62" rx="4" fill="#ffffff" />
+  <rect x="170" y="270" width="34" height="34" rx="4" fill="#17392f" />
+
+  <!-- Corner finder kanan atas -->
+  <rect x="368" y="242" width="90" height="90" rx="8" fill="#17392f" />
+  <rect x="382" y="256" width="62" height="62" rx="4" fill="#ffffff" />
+  <rect x="396" y="270" width="34" height="34" rx="4" fill="#17392f" />
+
+  <!-- Corner finder kiri bawah -->
+  <rect x="142" y="468" width="90" height="90" rx="8" fill="#17392f" />
+  <rect x="156" y="482" width="62" height="62" rx="4" fill="#ffffff" />
+  <rect x="170" y="496" width="34" height="34" rx="4" fill="#17392f" />
+
+  <!-- Pola dekoratif non-scan -->
+  <g fill="#2d6349" opacity="0.28">
+    <rect x="256" y="250" width="24" height="24" rx="4" />
+    <rect x="292" y="250" width="24" height="24" rx="4" />
+    <rect x="328" y="286" width="24" height="24" rx="4" />
+    <rect x="256" y="302" width="24" height="24" rx="4" />
+    <rect x="156" y="362" width="24" height="24" rx="4" />
+    <rect x="196" y="362" width="24" height="24" rx="4" />
+    <rect x="156" y="402" width="24" height="24" rx="4" />
+    <rect x="378" y="362" width="24" height="24" rx="4" />
+    <rect x="418" y="362" width="24" height="24" rx="4" />
+    <rect x="418" y="402" width="24" height="24" rx="4" />
+    <rect x="260" y="476" width="24" height="24" rx="4" />
+    <rect x="304" y="476" width="24" height="24" rx="4" />
+    <rect x="356" y="516" width="24" height="24" rx="4" />
+    <rect x="404" y="492" width="24" height="24" rx="4" />
+    <rect x="296" y="520" width="24" height="24" rx="4" />
+    <rect x="404" y="534" width="24" height="24" rx="4" />
+  </g>
+
+  <!-- Label tengah DEMO -->
+  <rect x="192" y="356" width="216" height="88" rx="14" fill="#fff7e6" stroke="#c4871f" stroke-width="3" />
+  <text x="300" y="394" text-anchor="middle" font-family="Arial, sans-serif" font-size="26" font-weight="800" fill="#9b6610">CONTOH DEMO</text>
+  <text x="300" y="422" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#8b5b10">BUKAN QRIS ASLI</text>
+
+  <!-- Banner peringatan bawah -->
+  <rect x="52" y="622" width="496" height="92" rx="14" fill="#fff3ee" stroke="#e4b6a7" stroke-width="2" />
+  <text x="300" y="658" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#9e3f34">JANGAN LAKUKAN TRANSFER</text>
+  <text x="300" y="686" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" fill="#7a423a">Gambar ini hanya simulasi untuk pengujian aplikasi KasKita.</text>
+
+  <text x="300" y="750" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#7c8e83">KasKita v1 &middot; Mode Demo</text>
+</svg>
