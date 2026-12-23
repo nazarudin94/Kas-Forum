@@ -8,3 +8,7 @@ capacitor.config.json
 *.aab
 *.keystore
 *.jks
+graphify-out/
+.agents/
+.claude/
+CLAUDE.md

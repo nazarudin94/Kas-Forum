@@ -30,6 +30,12 @@ supabase/.branches/
 supabase/.env
 supabase/functions/.env
 
+# Graphify & local AI agent files
+graphify-out/
+.agents/
+.claude/
+CLAUDE.md
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
