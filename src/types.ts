@@ -176,6 +176,11 @@ export interface PengurusHeader {
   updatedAt?: string | null
 }
 
+export interface PaymentSettings {
+  maxPrepaymentMonths: number
+  updatedAt?: string | null
+}
+
 export interface Expense {
   id: number
   fundId: number

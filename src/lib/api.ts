@@ -638,10 +638,59 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       .filter((bill) => bill.fundType === 'RECURRING' || bill.periodKey === currentPeriod) as T
   }
 
+  if (path === '/api/payment-settings' && method === 'GET') {
+    const { data, error } = await supabase
+      .from('payment_settings')
+      .select('max_prepayment_months, updated_at')
+      .eq('id', 1)
+      .maybeSingle()
+    if (error || !data) {
+      return { maxPrepaymentMonths: 12, updatedAt: null } as T
+    }
+    const row = data as Row
+    const raw = Number(row.max_prepayment_months)
+    const maxPrepaymentMonths = Number.isInteger(raw) && raw >= 0 && raw <= 24 ? raw : 12
+    return {
+      maxPrepaymentMonths,
+      updatedAt: optStr(row.updated_at),
+    } as T
+  }
+
+  if (path === '/api/bendahara/payment-settings' && (method === 'PUT' || method === 'POST')) {
+    const raw = Number(body.maxPrepaymentMonths)
+    if (!Number.isInteger(raw) || raw < 0 || raw > 24) {
+      throw new Error('Batas bulan prabayar harus berupa bilangan bulat antara 0 sampai 24.')
+    }
+    const result = unwrap(await supabase
+      .from('payment_settings')
+      .upsert(
+        {
+          id: 1,
+          max_prepayment_months: raw,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' },
+      )
+      .select('max_prepayment_months, updated_at')
+      .single()) as Row
+    return {
+      maxPrepaymentMonths: Number(result.max_prepayment_months ?? raw),
+      updatedAt: optStr(result.updated_at),
+    } as T
+  }
+
   if (path === '/api/warga/payment-options' && method === 'GET') {
     unwrap(await supabase.rpc('sync_resident_bills'))
     const currentPeriod = currentJakartaPeriod()
-    const maxFuturePeriod = offsetPeriod(currentPeriod, 12)
+    const { data: settingsRow } = await supabase
+      .from('payment_settings')
+      .select('max_prepayment_months')
+      .eq('id', 1)
+      .maybeSingle()
+    const rawLimit = settingsRow ? Number((settingsRow as Row).max_prepayment_months) : 12
+    const maxPrepaymentMonths =
+      Number.isInteger(rawLimit) && rawLimit >= 0 && rawLimit <= 24 ? rawLimit : 12
+    const maxFuturePeriod = offsetPeriod(currentPeriod, maxPrepaymentMonths)
     const houseId = unwrap(await supabase.rpc('current_warga_house_id'))
     if (houseId === null || houseId === undefined) {
       throw new Error('Akun warga belum terhubung ke rumah.')
@@ -720,7 +769,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       const endPeriod =
         typeof fund.end_date === 'string' ? fund.end_date.slice(0, 7) : null
 
-      for (let offset = 1; offset <= 12; offset += 1) {
+      for (let offset = 1; offset <= maxPrepaymentMonths; offset += 1) {
         const periodKey = offsetPeriod(currentPeriod, offset)
         const key = `${fundId}:${periodKey}`
         if (

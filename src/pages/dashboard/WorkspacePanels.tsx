@@ -77,6 +77,7 @@ import type {
   HouseOccupancyStatus,
   Payment,
   PaymentBillOption,
+  PaymentSettings,
   RondaDayKey,
   RondaSchedule,
   ResidentDocument,
@@ -310,6 +311,9 @@ function WargaBillsPanel({
   const paymentOptionsResource = useResource<PaymentBillOption[]>(
     "/api/warga/payment-options",
   );
+  const paymentSettingsResource = useResource<PaymentSettings>(
+    "/api/payment-settings",
+  );
   const paymentsResource = useResource<Payment[]>("/api/warga/payments");
   const [selectedBillKeys, setSelectedBillKeys] = useState<string[]>([]);
   const [paymentSearch, setPaymentSearch] = useState("");
@@ -331,6 +335,8 @@ function WargaBillsPanel({
 
   const bills = billsResource.data ?? [];
   const paymentOptions = paymentOptionsResource.data ?? [];
+  const maxPrepaymentMonths =
+    paymentSettingsResource.data?.maxPrepaymentMonths ?? 12;
   const paymentOptionGroups = groupPaymentOptions(paymentOptions).filter(
     (group) =>
       group.fundName
@@ -627,7 +633,11 @@ function WargaBillsPanel({
         <Card className="payment-form-card">
           <SectionTitle
             title="Ajukan pembayaran"
-            description="Cari dan buka POS untuk memilih periode tagihan. Prabayar tersedia di bagian tersendiri."
+            description={
+              maxPrepaymentMonths > 0
+                ? `Cari dan buka POS untuk memilih periode tagihan. Prabayar tersedia s.d. ${maxPrepaymentMonths} bulan ke depan.`
+                : "Cari dan buka POS untuk memilih periode tagihan."
+            }
           />
           {error && <Notice>{error}</Notice>}
           {success && <Notice variant="success">{success}</Notice>}
@@ -1622,6 +1632,98 @@ function PaymentReviewCard({
   );
 }
 
+const PREPAYMENT_MONTH_OPTIONS = [0, 1, 2, 3, 4, 5, 6, 9, 12, 18, 24] as const;
+
+function PrepaymentSettingsCard() {
+  const settingsResource = useResource<PaymentSettings>("/api/payment-settings");
+  const savedMonths = settingsResource.data?.maxPrepaymentMonths ?? 12;
+  const [draftMonths, setDraftMonths] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+
+  const selectedMonths = draftMonths ?? savedMonths;
+  const hasChanges = selectedMonths !== savedMonths;
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setSaveError(null);
+    setSaveSuccess(null);
+    try {
+      await api("/api/bendahara/payment-settings", {
+        method: "PUT",
+        body: jsonBody({ maxPrepaymentMonths: selectedMonths }),
+      });
+      setDraftMonths(null);
+      await settingsResource.reload();
+      setSaveSuccess(
+        selectedMonths === 0
+          ? "Pembayaran di muka (prabayar) warga berhasil dinonaktifkan."
+          : `Batas pembayaran di muka warga berhasil diubah menjadi ${selectedMonths} bulan ke depan.`,
+      );
+    } catch (reason) {
+      setSaveError(
+        reason instanceof Error
+          ? reason.message
+          : "Pengaturan prabayar gagal disimpan.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <SectionTitle
+        title="Batas prabayar warga"
+        description="Atur berapa bulan ke depan warga dapat membayar iuran rutin sekaligus dari menu Tagihan saya."
+      />
+      {saveSuccess && <Notice variant="success">{saveSuccess}</Notice>}
+      {saveError && <Notice>{saveError}</Notice>}
+      <form
+        onSubmit={(event) => void handleSave(event)}
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "flex-end",
+          gap: "12px",
+        }}
+      >
+        <label className="field" style={{ minWidth: "240px", flex: "1 1 240px" }}>
+          <span>Maksimal bulan prabayar</span>
+          <select
+            value={String(selectedMonths)}
+            onChange={(event) => {
+              setDraftMonths(Number(event.target.value));
+              setSaveSuccess(null);
+              setSaveError(null);
+            }}
+            disabled={saving || settingsResource.loading}
+          >
+            {PREPAYMENT_MONTH_OPTIONS.map((months) => (
+              <option key={months} value={String(months)}>
+                {months === 0
+                  ? "Nonaktif (hanya tagihan aktif)"
+                  : months === 12
+                    ? "12 bulan (1 tahun)"
+                    : `${months} bulan ke depan`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button
+          type="submit"
+          className="button-small"
+          disabled={saving || settingsResource.loading || !hasChanges}
+        >
+          {saving ? "Menyimpan..." : "Simpan batas"}
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
 function FundsPanel({
   onFinanceChange,
 }: {
@@ -1785,6 +1887,8 @@ function FundsPanel({
     <div className="workspace-stack">
       {success && <Notice variant="success">{success}</Notice>}
       {error && !modalOpen && <Notice>{error}</Notice>}
+
+      <PrepaymentSettingsCard />
 
       <Card>
         <SectionTitle
