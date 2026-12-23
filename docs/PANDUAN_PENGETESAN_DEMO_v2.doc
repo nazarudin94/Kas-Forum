@@ -1,0 +1,161 @@
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="utf-8" />
+  <title>Panduan Pengetesan Aplikasi KasKita (Demo / UAT)</title>
+  <!--[if gte mso 9]>
+  <xml>
+    <w:WordDocument>
+      <w:View>Print</w:View>
+      <w:Zoom>100</w:Zoom>
+      <w:DoNotOptimizeForBrowser/>
+    </w:WordDocument>
+  </xml>
+  <![endif]-->
+  <style>
+    @page { size: A4; margin: 2cm; }
+    body { font-family: Calibri, Arial, sans-serif; font-size: 10.5pt; color: #1f2e26; line-height: 1.45; }
+    h1 { font-size: 20pt; color: #17392f; margin: 0 0 4pt 0; border-bottom: 2.5pt solid #17392f; padding-bottom: 6pt; }
+    .subtitle { font-size: 10pt; color: #54695e; margin: 4pt 0 14pt 0; }
+    h2 { font-size: 13pt; color: #17392f; margin-top: 16pt; margin-bottom: 6pt; border-bottom: 1pt solid #cfdcd2; padding-bottom: 3pt; }
+    h3 { font-size: 11pt; color: #21513f; margin-top: 12pt; margin-bottom: 4pt; }
+    p { margin: 4pt 0 6pt 0; }
+    ul, ol { margin: 4pt 0 8pt 18pt; padding: 0; }
+    li { margin-bottom: 3pt; }
+    table { width: 100%; border-collapse: collapse; margin: 8pt 0 12pt 0; font-size: 9.5pt; }
+    th { background-color: #17392f; color: #ffffff; font-weight: bold; text-align: left; padding: 6pt 8pt; border: 1pt solid #17392f; }
+    td { padding: 5.5pt 8pt; border: 1pt solid #cbd8ce; vertical-align: top; }
+    tr:nth-child(even) td { background-color: #f6faf6; }
+    .note-box { background-color: #f2f8f3; border-left: 4pt solid #1f5c41; padding: 8pt 12pt; margin: 10pt 0; font-size: 9.5pt; }
+    .warn-box { background-color: #fff7e6; border-left: 4pt solid #c4871f; padding: 8pt 12pt; margin: 10pt 0; font-size: 9.5pt; }
+    .checkbox { font-family: "Segoe UI Symbol", Arial, sans-serif; font-size: 11pt; }
+    .center { text-align: center; }
+    .code { font-family: Consolas, "Courier New", monospace; font-size: 9pt; background-color: #eef3ef; padding: 1pt 3pt; }
+    .footer-note { margin-top: 20pt; padding-top: 8pt; border-top: 1pt solid #d4dfd6; font-size: 8.5pt; color: #6b7d72; text-align: center; }
+  </style>
+</head>
+<body>
+
+  <h1>Panduan Pengetesan Aplikasi KasKita (Demo / UAT)</h1>
+  <p class="subtitle">Dokumen uji coba end-to-end dan checklist fitur untuk internal maupun client &middot; Lingkungan Demo Terisolasi</p>
+
+  <h2>1. Informasi Environment Demo</h2>
+  <table>
+    <tr><th style="width: 28%;">Item</th><th>Keterangan</th></tr>
+    <tr><td><b>URL Aplikasi Demo</b></td><td><span class="code">https://kas-forum-5gdw.vercel.app</span></td></tr>
+    <tr><td><b>Database Demo</b></td><td>Project Supabase terpisah 100% dari production (<span class="code">kas-blok</span>)</td></tr>
+    <tr><td><b>Masa Uji Coba</b></td><td>3&ndash;7 hari (atau sesuai kesepakatan dengan client)</td></tr>
+  </table>
+
+  <div class="warn-box">
+    <b>Aturan Keamanan Demo:</b>
+    <ul>
+      <li>Gunakan <b>100% data dummy</b> (nama, nomor HP, bukti transfer, dan QRIS fiktif).</li>
+      <li><b>Jangan</b> mengunggah foto KTP/KK atau nomor HP asli di link demo.</li>
+      <li><b>Jangan</b> membagikan akun <b>ADMIN</b>, akses Supabase Dashboard, atau Vercel Dashboard kepada client.</li>
+    </ul>
+  </div>
+
+  <h3>Daftar Akun Uji Coba</h3>
+  <table>
+    <tr><th style="width: 18%;">Peran</th><th style="width: 22%;">Username</th><th style="width: 24%;">Password</th><th>Fokus Pengujian</th></tr>
+    <tr><td><b>Ketua</b></td><td><span class="code">demo_ketua</span></td><td><i>(isi sebelum dikirim)</i></td><td>Monitoring kas, tunggakan, log verifikasi</td></tr>
+    <tr><td><b>Bendahara</b></td><td><span class="code">demo_bendahara</span></td><td><i>(isi sebelum dikirim)</i></td><td>Tagihan, verifikasi, tunai, pengeluaran, Buku Kas</td></tr>
+    <tr><td><b>Sekretaris</b></td><td><span class="code">demo_sekretaris</span></td><td><i>(isi sebelum dikirim)</i></td><td>Data rumah/warga, pengumuman, jadwal ronda</td></tr>
+    <tr><td><b>Warga</b></td><td><span class="code">demo_warga</span></td><td><i>(isi sebelum dikirim)</i></td><td>Tagihan saya, pembayaran, pengumuman, ronda</td></tr>
+  </table>
+
+  <h2>2. Skenario End-to-End Utama</h2>
+  <div class="note-box">
+    <b>Urutan skenario yang disarankan untuk demo pertama kali:</b>
+    <ol>
+      <li><b>Sekretaris</b> menambahkan rumah dummy (contoh: Blok <span class="code">F</span> No <span class="code">01</span>) &rarr; kode klaim otomatis terbuat.</li>
+      <li><b>Bendahara</b> membuat pos iuran aktif (contoh: <i>Iuran Bulanan</i> Rp50.000) &rarr; tagihan otomatis terbentuk untuk rumah aktif.</li>
+      <li><b>Warga</b> login &rarr; buka <b>Tagihan saya</b> &rarr; pilih tagihan &rarr; unggah bukti transfer dummy &rarr; kirim.</li>
+      <li><b>Bendahara</b> membuka lonceng notifikasi &rarr; masuk <b>Verifikasi</b> &rarr; klik <b>Setujui</b>.</li>
+      <li><b>Bendahara / Ketua</b> membuka <b>Ringkasan</b> &amp; <b>Buku Kas Umum</b> &rarr; pastikan saldo kas, grafik arus kas, dan saldo berjalan bertambah sesuai nominal.</li>
+      <li><b>Sekretaris</b> membuat <b>Pengumuman</b> lengkap dengan tanggal, jam, dan lokasi &rarr; cek notifikasi masuk di akun lain.</li>
+      <li><b>Sekretaris</b> menghapus pengumuman tersebut &rarr; pastikan notifikasi terkait ikut hilang di lonceng akun lain.</li>
+    </ol>
+  </div>
+
+  <h2>3. Checklist Pengetesan per Peran</h2>
+
+  <h3>A. Login, Sesi, &amp; Tampilan Umum</h3>
+  <table>
+    <tr><th style="width: 8%;" class="center">Status</th><th>Item yang Diuji</th><th style="width: 28%;">Catatan</th></tr>
+    <tr><td class="center checkbox">&#9744;</td><td>Membuka halaman login pertama kali <b>tidak</b> menampilkan error <span class="code">Auth session missing!</span>.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td>Login berhasil untuk semua akun demo (Ketua, Bendahara, Sekretaris, Warga).</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td>Checkbox <b>Ingat username di perangkat ini</b> menyimpan username saja (bukan password).</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td>Tautan Instagram <b>@warga_buana2</b> di footer login &amp; dashboard sejajar rapi dan terbuka di tab baru.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td>Tampilan responsif rapi di layar HP maupun desktop.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td>Tombol <b>Logout</b> kembali ke halaman login dengan bersih tanpa error.</td><td></td></tr>
+  </table>
+
+  <h3>B. Peran Sekretaris (<span class="code">demo_sekretaris</span>)</h3>
+  <table>
+    <tr><th style="width: 8%;" class="center">Status</th><th>Item yang Diuji</th><th style="width: 28%;">Catatan</th></tr>
+    <tr><td class="center checkbox">&#9744;</td><td>Menu lengkap tampil (Ringkasan, Administrasi warga/Rekap rumah, Pengumuman, Jadwal ronda, Pengurus, Buku Kas Umum, Pengeluaran, Unduh).</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Tambah rumah baru</b> (status <i>Dihuni Pemilik</i> / <i>Dikontrak</i> / <i>Kosong</i>) berhasil tanpa error RPC <span class="code">save_house_record</span>.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td>Edit data rumah (termasuk no. HP pemilik untuk status <i>Dikontrak</i>) tersimpan dengan benar.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Pengumuman:</b> buat, edit, sematkan (<i>pin</i>), lepas sematan, dan hapus pengumuman.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td>Format <b>Waktu &amp; Lokasi Pelaksanaan</b> (tanggal, jam, tempat) tampil rapi di Ringkasan &amp; halaman Pengumuman.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Jadwal Ronda:</b> tambah, ubah, dan hapus jadwal ronda.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Dokumen KTP/KK</b> (opsional, pakai gambar dummy): verifikasi/tolak dokumen digital dan ubah status berkas fisik.</td><td></td></tr>
+  </table>
+
+  <h3>C. Peran Warga (<span class="code">demo_warga</span>)</h3>
+  <table>
+    <tr><th style="width: 8%;" class="center">Status</th><th>Item yang Diuji</th><th style="width: 28%;">Catatan</th></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Ringkasan</b> menampilkan saldo kas, total pemasukan, total pengeluaran, dan highlight pengumuman terbaru.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Tagihan saya</b> menampilkan tagihan aktif beserta status (<span class="code">UNPAID</span> / <span class="code">PENDING</span> / <span class="code">PAID</span>).</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td>Ajukan pembayaran transfer/QRIS (1 bulan atau multi-bulan) dengan foto dummy &rarr; status menjadi <span class="code">PENDING</span>.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Pengeluaran:</b> dapat melihat daftar pengeluaran yang disetujui secara transparan.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Pengumuman &amp; Jadwal Ronda:</b> warga hanya dapat melihat (tidak ada tombol tambah/edit/hapus).</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Notifikasi In-App:</b> ikon lonceng menampilkan angka belum dibaca, klik membuka tab terkait, tombol <b>Tandai semua</b> berfungsi.</td><td></td></tr>
+  </table>
+
+  <h3>D. Peran Bendahara (<span class="code">demo_bendahara</span>)</h3>
+  <table>
+    <tr><th style="width: 8%;" class="center">Status</th><th>Item yang Diuji</th><th style="width: 28%;">Catatan</th></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Pos &amp; Tagihan:</b> buat dan edit pos iuran rutin maupun event.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Verifikasi:</b> setujui pembayaran warga (saldo bertambah) dan tolak dengan alasan wajib (notifikasi alasan terkirim ke warga).</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Pemasukan (Pembayaran Tunai):</b> modal menampilkan tagihan jatuh tempo di atas, accordion bayar di muka (s.d. 12 bulan), dan total terhitung akurat.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Pengeluaran:</b> catat pengeluaran baru, lalu uji <b>Edit</b> dan <b>Batalkan (Void)</b> dengan alasan wajib (baris asli tercatat <span class="code">VOID</span> dan saldo ter-update).</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Grafik Arus Kas &amp; Rasio Ketertiban:</b> toggle 6/12 bulan berjalan dan menampilkan persentase rumah lunas bulan ini.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Buku Kas Umum:</b> filter rentang tanggal/bulan menampilkan mutasi kronologis lengkap dengan saldo berjalan.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Unduh Laporan:</b> ekspor <b>CSV</b> dan <b>Cetak/Simpan PDF</b> sesuai filter periode berjalan baik.</td><td></td></tr>
+  </table>
+
+  <h3>E. Peran Ketua (<span class="code">demo_ketua</span>)</h3>
+  <table>
+    <tr><th style="width: 8%;" class="center">Status</th><th>Item yang Diuji</th><th style="width: 28%;">Catatan</th></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Ringkasan</b> menampilkan grafik arus kas &amp; rasio ketertiban iuran.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Rekap Rumah / Tunggakan</b> menampilkan status hunian, jumlah tagihan tertunggak, dan nominal yang akurat.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Log Verifikasi</b> menampilkan riwayat persetujuan dan penolakan pembayaran.</td><td></td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Buku Kas Umum, Pengumuman, &amp; Jadwal Ronda</b> tampil rapi dan sesuai data.</td><td></td></tr>
+  </table>
+
+  <h2>4. Checklist Notifikasi Push (Opsional)</h2>
+  <table>
+    <tr><th style="width: 8%;" class="center">Status</th><th style="width: 22%;">Platform</th><th>Item yang Diuji</th></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>Web / PWA</b><br/>(Android Chrome / iOS Safari Add to Home Screen)</td><td>Tombol <b>Aktifkan notif HP</b> muncul di dalam popover lonceng; saat aplikasi ditutup, pengumuman baru muncul di layar kunci dan badge merah tampil di ikon layar utama iOS.</td></tr>
+    <tr><td class="center checkbox">&#9744;</td><td><b>APK Android</b><br/>(<span class="code">KasKita.apk</span> terbaru)</td><td>Izin <span class="code">POST_NOTIFICATIONS</span> diminta; saat APK di background, notifikasi sistem (<span class="code">kaskita_notifications_v2</span>) muncul dengan badge angka pada HP yang mengaktifkan <i>Lencana ikon aplikasi</i> (Angka).</td></tr>
+  </table>
+
+  <h2>5. Pencatatan Hasil Uji / Temuan Bug</h2>
+  <table>
+    <tr><th style="width: 6%;" class="center">No</th><th style="width: 24%;">Fitur / Halaman</th><th style="width: 14%;">Peran</th><th style="width: 14%;" class="center">Status</th><th>Catatan / Pesan Error</th></tr>
+    <tr><td class="center">1</td><td></td><td></td><td class="center">OK / Gagal</td><td></td></tr>
+    <tr><td class="center">2</td><td></td><td></td><td class="center">OK / Gagal</td><td></td></tr>
+    <tr><td class="center">3</td><td></td><td></td><td class="center">OK / Gagal</td><td></td></tr>
+    <tr><td class="center">4</td><td></td><td></td><td class="center">OK / Gagal</td><td></td></tr>
+    <tr><td class="center">5</td><td></td><td></td><td class="center">OK / Gagal</td><td></td></tr>
+    <tr><td class="center">6</td><td></td><td></td><td class="center">OK / Gagal</td><td></td></tr>
+  </table>
+
+  <p class="footer-note">KasKita v1 &middot; Dibuat oleh suntree.dev &middot; Dokumen Panduan Pengetesan Demo / UAT</p>
+
+</body>
+</html>

@@ -123,6 +123,15 @@
   flex: 0 0 auto;
 }
 
+.pengurus-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
 .pengurus-toolbar {
   display: flex;
   align-items: center;

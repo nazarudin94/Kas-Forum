@@ -319,6 +319,59 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     return summary as T
   }
 
+  if (path === '/api/pengurus/header' && method === 'GET') {
+    const row = unwrap(await supabase
+      .from('pengurus_header_settings')
+      .select('eyebrow_text, title_text, subtitle_text, updated_at')
+      .eq('id', 1)
+      .maybeSingle()) as Row | null
+    if (!row) return null as T
+    return {
+      eyebrowText: str(row.eyebrow_text),
+      titleText: str(row.title_text),
+      subtitleText: str(row.subtitle_text),
+      updatedAt: optStr(row.updated_at),
+    } as T
+  }
+
+  if ((path === '/api/pengurus/header' && (method === 'PUT' || method === 'POST'))) {
+    const eyebrowText = typeof body.eyebrowText === 'string' ? body.eyebrowText.trim() : ''
+    const titleText = typeof body.titleText === 'string' ? body.titleText.trim() : ''
+    const subtitleText = typeof body.subtitleText === 'string' ? body.subtitleText.trim() : ''
+    if (!eyebrowText || !titleText) {
+      throw new Error('Label atas dan judul utama pengurus wajib diisi.')
+    }
+
+    const result = unwrap(await supabase
+      .from('pengurus_header_settings')
+      .upsert(
+        {
+          id: 1,
+          eyebrow_text: eyebrowText,
+          title_text: titleText,
+          subtitle_text: subtitleText,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' },
+      )
+      .select('eyebrow_text, title_text, subtitle_text, updated_at')
+      .single()) as Row
+    return {
+      eyebrowText: str(result.eyebrow_text),
+      titleText: str(result.title_text),
+      subtitleText: str(result.subtitle_text),
+      updatedAt: optStr(result.updated_at),
+    } as T
+  }
+
+  if (path === '/api/pengurus/header' && method === 'DELETE') {
+    unwrap(await supabase
+      .from('pengurus_header_settings')
+      .delete()
+      .eq('id', 1))
+    return { message: 'Label header pengurus berhasil direset ke default.' } as T
+  }
+
   if (path === '/api/pengurus/members' && method === 'GET') {
     const rows = unwrapRows(await supabase
       .from('pengurus_members')

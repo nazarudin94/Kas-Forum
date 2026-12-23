@@ -169,6 +169,13 @@ export interface PengurusMember {
   updatedAt: string
 }
 
+export interface PengurusHeader {
+  eyebrowText: string
+  titleText: string
+  subtitleText: string
+  updatedAt?: string | null
+}
+
 export interface Expense {
   id: number
   fundId: number

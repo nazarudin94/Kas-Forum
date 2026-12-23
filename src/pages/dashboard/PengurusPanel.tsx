@@ -13,9 +13,14 @@ import { useAuth } from "../../auth/AuthContext";
 import { Button, Card, LoadingState, Notice } from "../../components/UI";
 import { api, jsonBody } from "../../lib/api";
 import { useResource } from "../../hooks/useResource";
-import type { PengurusMember } from "../../types";
+import type { PengurusHeader, PengurusMember } from "../../types";
 
 const EMPTY_MEMBERS: PengurusMember[] = [];
+const DEFAULT_HEADER: PengurusHeader = {
+  eyebrowText: "FORUM WARGA · BUANA CICALENGKA RAYA 2",
+  titleText: "Pengurus Blok F&B",
+  subtitleText: "Kenali pengurus dan hubungi mereka untuk keperluan warga.",
+};
 
 function initials(fullName: string) {
   return fullName
@@ -34,7 +39,9 @@ export function PengurusPanel() {
   const canUpdate = Boolean(permission?.canUpdate);
   const canDelete = Boolean(permission?.canDelete);
   const resource = useResource<PengurusMember[]>("/api/pengurus/members");
+  const headerResource = useResource<PengurusHeader | null>("/api/pengurus/header");
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const headerDialogRef = useRef<HTMLDialogElement>(null);
   const [editingMember, setEditingMember] = useState<PengurusMember | null>(
     null,
   );
@@ -43,6 +50,11 @@ export function PengurusPanel() {
   const [blockCode, setBlockCode] = useState("");
   const [houseNumber, setHouseNumber] = useState("");
   const [phone, setPhone] = useState("");
+  const [eyebrowText, setEyebrowText] = useState(DEFAULT_HEADER.eyebrowText);
+  const [titleText, setTitleText] = useState(DEFAULT_HEADER.titleText);
+  const [subtitleText, setSubtitleText] = useState(DEFAULT_HEADER.subtitleText);
+  const [headerFormError, setHeaderFormError] = useState<string | null>(null);
+  const [headerBusy, setHeaderBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -50,6 +62,8 @@ export function PengurusPanel() {
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const members = resource.data ?? EMPTY_MEMBERS;
+  const activeHeader = headerResource.data ?? DEFAULT_HEADER;
+  const canEditHeader = canUpdate || canCreate;
 
   const filteredMembers = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("id");
@@ -87,6 +101,72 @@ export function PengurusPanel() {
 
   function closeDialog() {
     dialogRef.current?.close();
+  }
+
+  function openHeaderDialog() {
+    setEyebrowText(activeHeader.eyebrowText);
+    setTitleText(activeHeader.titleText);
+    setSubtitleText(activeHeader.subtitleText);
+    setHeaderFormError(null);
+    setSuccess(null);
+    headerDialogRef.current?.showModal();
+  }
+
+  function closeHeaderDialog() {
+    if (headerBusy) return;
+    headerDialogRef.current?.close();
+  }
+
+  async function handleSaveHeader(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setHeaderBusy(true);
+    setHeaderFormError(null);
+    setActionError(null);
+    setSuccess(null);
+
+    try {
+      await api("/api/pengurus/header", {
+        method: "PUT",
+        body: jsonBody({
+          eyebrowText: eyebrowText.trim(),
+          titleText: titleText.trim(),
+          subtitleText: subtitleText.trim(),
+        }),
+      });
+      setSuccess("Label header pengurus berhasil disimpan.");
+      headerDialogRef.current?.close();
+      await headerResource.reload();
+    } catch (reason) {
+      setHeaderFormError(
+        reason instanceof Error
+          ? reason.message
+          : "Label header pengurus gagal disimpan.",
+      );
+    } finally {
+      setHeaderBusy(false);
+    }
+  }
+
+  async function handleResetHeader() {
+    if (!window.confirm("Reset label header pengurus ke teks default?")) return;
+    setHeaderBusy(true);
+    setHeaderFormError(null);
+    setActionError(null);
+    setSuccess(null);
+    try {
+      await api("/api/pengurus/header", { method: "DELETE" });
+      setSuccess("Label header pengurus dikembalikan ke default.");
+      headerDialogRef.current?.close();
+      await headerResource.reload();
+    } catch (reason) {
+      setHeaderFormError(
+        reason instanceof Error
+          ? reason.message
+          : "Label header pengurus gagal direset.",
+      );
+    } finally {
+      setHeaderBusy(false);
+    }
   }
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -161,20 +241,34 @@ export function PengurusPanel() {
           </span>
           <div className="pengurus-hero-text">
             <span className="pengurus-hero-eyebrow">
-              FORUM WARGA · BUANA CICALENGKA RAYA 2
+              {activeHeader.eyebrowText}
             </span>
-            <h2>Pengurus Blok F&amp;B</h2>
-            <p>Kenali pengurus dan hubungi mereka untuk keperluan warga.</p>
+            <h2>{activeHeader.titleText}</h2>
+            {activeHeader.subtitleText && <p>{activeHeader.subtitleText}</p>}
           </div>
         </div>
-        {canCreate && (
-          <Button
-            className="pengurus-hero-action"
-            type="button"
-            onClick={openCreateDialog}
-          >
-            <Plus size={16} /> Tambah pengurus
-          </Button>
+        {(canEditHeader || canCreate) && (
+          <div className="pengurus-hero-actions">
+            {canEditHeader && (
+              <Button
+                className="pengurus-hero-action"
+                type="button"
+                variant="secondary"
+                onClick={openHeaderDialog}
+              >
+                <Pencil size={15} /> Ubah label
+              </Button>
+            )}
+            {canCreate && (
+              <Button
+                className="pengurus-hero-action"
+                type="button"
+                onClick={openCreateDialog}
+              >
+                <Plus size={16} /> Tambah pengurus
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
@@ -382,6 +476,84 @@ export function PengurusPanel() {
                 : editingMember
                   ? "Simpan perubahan"
                   : "Simpan pengurus"}
+            </Button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog ref={headerDialogRef} className="pengurus-dialog">
+        <form onSubmit={(event) => void handleSaveHeader(event)}>
+          <div className="pengurus-dialog-header">
+            <div>
+              <span className="eyebrow">LABEL LINGKUNGAN</span>
+              <h3>Ubah header pengurus</h3>
+            </div>
+            <button
+              type="button"
+              className="pengurus-dialog-close"
+              onClick={closeHeaderDialog}
+              aria-label="Tutup"
+              disabled={headerBusy}
+            >
+              <X size={19} />
+            </button>
+          </div>
+
+          <div className="pengurus-form-fields">
+            <label className="field">
+              <span>Label atas</span>
+              <input
+                autoFocus
+                required
+                maxLength={120}
+                value={eyebrowText}
+                onChange={(event) => setEyebrowText(event.target.value)}
+                placeholder="Contoh: FORUM WARGA · BUANA CICALENGKA RAYA 2"
+              />
+            </label>
+            <label className="field">
+              <span>Judul utama</span>
+              <input
+                required
+                maxLength={120}
+                value={titleText}
+                onChange={(event) => setTitleText(event.target.value)}
+                placeholder="Contoh: Pengurus Blok F&B"
+              />
+            </label>
+            <label className="field">
+              <span>Deskripsi singkat <small>(opsional)</small></span>
+              <input
+                maxLength={240}
+                value={subtitleText}
+                onChange={(event) => setSubtitleText(event.target.value)}
+                placeholder="Contoh: Kenali pengurus dan hubungi mereka untuk keperluan warga."
+              />
+            </label>
+          </div>
+
+          {headerFormError && <Notice>{headerFormError}</Notice>}
+          <div className="pengurus-dialog-actions">
+            {canDelete && headerResource.data && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => void handleResetHeader()}
+                disabled={headerBusy}
+              >
+                <Trash2 size={15} /> Reset default
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={closeHeaderDialog}
+              disabled={headerBusy}
+            >
+              Batal
+            </Button>
+            <Button type="submit" disabled={headerBusy}>
+              {headerBusy ? "Menyimpan..." : "Simpan label"}
             </Button>
           </div>
         </form>
